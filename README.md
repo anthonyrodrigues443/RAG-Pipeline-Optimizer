@@ -1,15 +1,42 @@
 # RAG Pipeline Optimizer
 
-> A from-scratch, **measurement-first** study of what actually moves retrieval quality in a RAG pipeline —
-> chunking, embeddings, retrieval, reranking, query rewriting, and generation — each isolated and benchmarked
-> on real BEIR datasets with a harness validated against published numbers.
+Most RAG advice is folk remedies. This project isolates each lever (chunking, embeddings, index, re-ranker, query transform, generator) and measures it on three BEIR corpora, with an eval harness validated against published BM25 numbers.
 
-This is the project's research log, built one phase at a time (Mon–Sun) and now **complete (7/7 phases)**. Every
-number below is produced by an executed notebook or a deterministic eval script, not asserted.
+[![CI](https://github.com/anthonyrodrigues443/RAG-Pipeline-Optimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/anthonyrodrigues443/RAG-Pipeline-Optimizer/actions/workflows/ci.yml)
+
+**Headline: all four cross-encoder re-rankers tested made retrieval worse on all three corpora.** Re-rankers are equalisers. They lift a weak BM25 first stage and drag a strong dense one down onto the same band. The most-recommended RAG lever is a net negative here.
+
+| Configuration | Metric | Score |
+|---------------|--------|------:|
+| BM25 baseline | SciFact nDCG@10 | 0.652 |
+| Dense MiniLM-L6 | SciFact nDCG@10 | 0.648 |
+| E5-base-v2, whole docs | SciFact nDCG@10 | **0.727** |
+| E5 + best cross-encoder re-ranker (MiniLM-L12) | SciFact nDCG@10 | 0.694 |
+| Final pipeline: E5 + HyDE×N, no re-ranker, Haiku + citation enforcement | FiQA answer correctness | **0.604** (ties the 0.604 gold-oracle ceiling) |
+| Adversarial (plausible-but-wrong) context | FiQA answer correctness | 0.250, below 0.396 closed-book |
+
+Run it:
+
+```bash
+git clone https://github.com/anthonyrodrigues443/RAG-Pipeline-Optimizer.git && cd RAG-Pipeline-Optimizer
+pip install -r requirements.txt
+pytest -q                                                # offline test suite: no data, models, or network
+python -m src.predict "How is freelance income taxed?"   # end-to-end cited answer (first run downloads FiQA)
+python -m src.evaluate --phase7                          # reproduce the end-to-end comparison table
+streamlit run app.py                                     # interactive demo with the context-poisoning toggle
+```
+
+## Why I built this
+
+I kept reading contradictory RAG advice: chunk at 512 tokens, always add a re-ranker, HyDE helps, put everything in HNSW. None of it came with measurements at the corpus sizes most RAG systems actually run at. So I built an eval harness, validated it against published BEIR BM25 numbers (SciFact 0.652 vs about 0.665), and measured each lever in isolation on SciFact, NFCorpus, and FiQA. Four of the most repeated recommendations came out wrong, conditional, or actively harmful at this scale. Every number in this repo comes from an executed notebook or a deterministic eval script.
+
+## The full research log
+
+This is the project's research log, built one phase at a time (Mon–Sun) and now **complete (7/7 phases)**. Every number below is produced by an executed notebook or a deterministic eval script, not asserted.
 
 ---
 
-## ✅ The optimal pipeline (the 7-phase verdict)
+### ✅ The optimal pipeline (the 7-phase verdict)
 
 Every box below is a *finding*, not a default. The arrows are the data path; the annotations are why each choice won.
 
@@ -34,7 +61,7 @@ flowchart LR
 > frontier generator for the hard tail. **Spend the budget on retrieval *reliability*, not extra ranking precision** —
 > gains past "good enough" barely move the answer, but a *wrong* retrieval actively poisons it.
 
-### End-to-end: the optimal pipeline vs naive RAG
+#### End-to-end: the optimal pipeline vs naive RAG
 
 **Retrieval** (nDCG@10, n=40 sampled queries per corpus — HyDE×N wins on all three):
 
@@ -61,7 +88,7 @@ to help; it manufactures confident, well-grounded hallucinations.
 
 ![end-to-end](results/phase7_end_to_end.png)
 
-### Try it — the interactive demo
+#### Try it — the interactive demo
 
 A Streamlit app makes the poisoning finding tangible: pick a question, slide the retrieval quality, and watch the
 *same generator's* answer change. ([`app.py`](app.py) · `streamlit run app.py`)
@@ -72,7 +99,7 @@ A Streamlit app makes the poisoning finding tangible: pick a question, slide the
 (adversarial context):** the model derails into "the context does not contain the answer" — correctness 0.00 — yet
 still cites the passages it was handed.*
 
-### What each phase decided
+#### What each phase decided
 
 | Phase | Component | Verdict | Evidence |
 |------:|-----------|---------|----------|
@@ -89,24 +116,24 @@ still cites the passages it was handed.*
 
 ---
 
-## Phase 1 — Foundation, eval harness & the chunking question ✅ (2026-06-01)
+### Phase 1 — Foundation, eval harness & the chunking question ✅ (2026-06-01)
 
 **Question:** Which chunking strategy maximizes retrieval quality — fixed 256/512/1024 vs recursive vs sentence
 vs whole-document?
 
-### Headline finding
+#### Headline finding
 > **78.6% of NFCorpus documents overflow the embedding model's 256-token window — yet chunking buys only
 > +3.6% nDCG@10, and only via *finer granularity*. Chunks larger than the encoder window (512/1024 tokens) are
 > statistically identical to not chunking at all (spread = 0.004 nDCG@10).**
 > The widely-repeated "use 512–1024 token chunks" advice is contingent on a long-context embedder — not a law.
 
-### Harness validation (so the rest of the project is trustworthy)
+#### Harness validation (so the rest of the project is trustworthy)
 | Dataset | Our BM25 nDCG@10 | Published (BEIR) | Δ |
 |---------|-----------------:|-----------------:|---:|
 | SciFact | 0.6523 | ≈0.665 | −0.013 |
 | NFCorpus | 0.3071 | ≈0.325 | −0.018 |
 
-### Chunking ablation (NFCorpus, ranked by nDCG@10)
+#### Chunking ablation (NFCorpus, ranked by nDCG@10)
 | Strategy | #chunks | nDCG@10 | MRR@10 | Δ vs whole-doc |
 |----------|--------:|--------:|-------:|---------------:|
 | sentence | 37,372 | **0.3303** | 0.5296 | **+3.6%** |
@@ -128,9 +155,9 @@ vs whole-document?
 
 ---
 
-## Iteration Summary
+### Iteration Summary
 
-### Phase 1: Foundation, Eval Harness & the Chunking Question — 2026-06-01
+#### Phase 1: Foundation, Eval Harness & the Chunking Question — 2026-06-01
 
 <table>
 <tr>
@@ -156,7 +183,7 @@ vs whole-document?
 </tr>
 </table>
 
-### Phase 2: Embedding Head-to-Head & the Chunking-vs-Context-Window Law — 2026-06-02
+#### Phase 2: Embedding Head-to-Head & the Chunking-vs-Context-Window Law — 2026-06-02
 
 <table>
 <tr>
@@ -182,7 +209,7 @@ vs whole-document?
 </tr>
 </table>
 
-### Phase 3: Retrieval Index Structure & the ANN Crossover — 2026-06-03
+#### Phase 3: Retrieval Index Structure & the ANN Crossover — 2026-06-03
 
 <table>
 <tr>
@@ -208,7 +235,7 @@ vs whole-document?
 </tr>
 </table>
 
-### Phase 4: Re-ranking — the #1 RAG quality lever made retrieval *worse* — 2026-06-04
+#### Phase 4: Re-ranking — the #1 RAG quality lever made retrieval *worse* — 2026-06-04
 
 <table>
 <tr>
@@ -234,7 +261,7 @@ vs whole-document?
 </tr>
 </table>
 
-### Phase 5: Query Transformation — the only safe LLM trick is HyDE×N — 2026-06-05
+#### Phase 5: Query Transformation — the only safe LLM trick is HyDE×N — 2026-06-05
 
 <table>
 <tr>
@@ -262,7 +289,7 @@ vs whole-document?
 
 ---
 
-### Phase 6: Generation & Faithfulness — does any of the retrieval work change the answer? — 2026-06-06
+#### Phase 6: Generation & Faithfulness — does any of the retrieval work change the answer? — 2026-06-06
 
 <table>
 <tr>
@@ -291,7 +318,7 @@ vs whole-document?
 
 ---
 
-### Phase 7: End-to-End Optimal Pipeline + Production + UI — 2026-06-07
+#### Phase 7: End-to-End Optimal Pipeline + Production + UI — 2026-06-07
 
 <table>
 <tr>
@@ -319,7 +346,7 @@ vs whole-document?
 
 ---
 
-## Roadmap
+### Roadmap
 | Phase | Focus | Status |
 |------:|-------|--------|
 | 1 | Chunking — fixed/recursive/semantic/sentence/doc; build + validate eval harness | ✅ |
@@ -330,34 +357,22 @@ vs whole-document?
 | 6 | Generation faithfulness (RAGAS) + backward-link rerank + **frontier generators** | ✅ |
 | 7 | End-to-end optimal pipeline + Streamlit UI + tests | ✅ |
 
-## Datasets
+### Datasets
 Three **BEIR** tasks, loaded at runtime from the HF Hub (nothing committed): **SciFact** (clean, sparse-binary —
 harness validation), **NFCorpus** (graded relevance, longer medical docs — the chunking arena), and **FiQA-2018**
 (57,638 docs — the ANN-crossover stress test and the generation/RAGAS arena). See [`data/README.md`](data/README.md).
 
-## Primary metric
+### Primary metric
 **`nDCG@10`** — the BEIR leaderboard metric, rank/grade-aware, and the best-correlated retrieval proxy for
 end-to-end RAG quality. Secondary: Recall@10, Recall@100, MRR@10.
 
-## Setup
+### Setup
+The "Run it" block at the top covers install, tests, inference, and the demo. Two extras:
+
 ```bash
-python3.11 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+python -m src.predict --qid 2498 --condition adversarial   # watch context poisoning live
 
-# run the test suite (offline — no data/models needed)
-pytest -q                                   # 45 passing
-
-# answer a question end-to-end (downloads FiQA + builds the E5 cache on first run)
-python -m src.predict "How is freelance income taxed for a sole proprietor?"
-python -m src.predict --qid 2498 --condition adversarial   # watch context poisoning
-
-# reproduce the Phase-7 end-to-end comparison (deterministic; replays cached judgments)
-python -m src.evaluate --phase7
-
-# launch the interactive demo
-streamlit run app.py
-
-# reproduce the underlying research, phase by phase
+# re-execute the underlying research, phase by phase
 jupyter nbconvert --to notebook --execute notebooks/phase1_foundation_chunking.ipynb
 ```
 
@@ -365,7 +380,7 @@ jupyter nbconvert --to notebook --execute notebooks/phase1_foundation_chunking.i
 > encoder runs on CPU and top-k uses an exact numpy matmul (Phase 3 showed this *wins* below ~40k vectors anyway).
 > See `src/retrieval_eval.topk_search`.
 
-## Repo layout
+### Repo layout
 ```
 src/
   pipeline.py        the optimal RAG pipeline (E5 whole-doc + HyDE×N + no rerank + cited gen)

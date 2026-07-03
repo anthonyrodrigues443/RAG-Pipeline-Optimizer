@@ -147,8 +147,8 @@ def load_corpus(name: str, emb_dir: str, meta_dir: Optional[str] = None,
     """
     from collections import defaultdict
 
-    from datasets import load_dataset
     import datasets as _ds
+    from datasets import load_dataset
     _ds.disable_progress_bars()
 
     corpus = load_dataset(f"BeIR/{name}", "corpus", split="corpus")

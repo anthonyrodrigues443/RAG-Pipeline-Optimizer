@@ -5,9 +5,7 @@ import numpy as np
 import pytest
 
 from src import pipeline as P
-from src.pipeline import (ContextCondition, E5Retriever, RAGPipeline,
-                          generation_prompt, hyde_prompt, parse_hypotheticals)
-
+from src.pipeline import ContextCondition, E5Retriever, RAGPipeline, generation_prompt, hyde_prompt, parse_hypotheticals
 
 # ---- prompts & parsers -----------------------------------------------------
 

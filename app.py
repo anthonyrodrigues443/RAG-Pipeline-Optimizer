@@ -27,11 +27,16 @@ RES = os.path.join(HERE, "results")
 DEMO_PATH = os.path.join(RES, "phase7_demo.json")
 
 COND_META = {
-    "oracle":      ("Oracle (gold passages)",          "🟢", "The unreachable ceiling — only the gold-labelled passages."),
-    "hydeN":       ("Optimal (HyDE×N top-5)",          "🔵", "The shipped pipeline: query averaged with 4 hypothetical-answer vectors."),
-    "strong":      ("Naive (E5 top-5)",                "⚪", "Plain dense retrieval — the baseline every other phase optimised against."),
-    "closed_book": ("Closed-book (no retrieval)",      "🟠", "No context at all — the model answers from parametric memory."),
-    "adversarial": ("Adversarial (plausible-wrong)",   "🔴", "E5 ranks 40-60: on-topic but not the answer. The poisoning case."),
+    "oracle": ("Oracle (gold passages)", "🟢",
+               "The unreachable ceiling — only the gold-labelled passages."),
+    "hydeN": ("Optimal (HyDE×N top-5)", "🔵",
+              "The shipped pipeline: query averaged with 4 hypothetical-answer vectors."),
+    "strong": ("Naive (E5 top-5)", "⚪",
+               "Plain dense retrieval — the baseline every other phase optimised against."),
+    "closed_book": ("Closed-book (no retrieval)", "🟠",
+                    "No context at all — the model answers from parametric memory."),
+    "adversarial": ("Adversarial (plausible-wrong)", "🔴",
+                    "E5 ranks 40-60: on-topic but not the answer. The poisoning case."),
 }
 COND_ORDER = ["oracle", "hydeN", "strong", "closed_book", "adversarial"]
 

@@ -1,0 +1,6 @@
+# Minimal deps for the offline CI suite (ruff + pytest over src/ and tests/).
+# The tests monkeypatch the encoder and LLM, so torch / sentence-transformers /
+# faiss / datasets are never imported; see requirements.txt for the full stack.
+numpy>=1.26
+pytest>=8.0
+ruff>=0.6

@@ -115,8 +115,8 @@ def _corpus_meta(name: str):
     """doc_ids, q_ids, qrels, D, Q for a corpus — pinned from the committed meta when present."""
     from collections import defaultdict
 
-    from datasets import load_dataset
     import datasets as _ds
+    from datasets import load_dataset
     _ds.disable_progress_bars()
 
     qrels_t = load_dataset(f"BeIR/{name}-qrels", split="test")
@@ -273,8 +273,8 @@ def build_demo(write: bool = True) -> dict:
     into ``results/phase7_demo.json`` so the Streamlit app runs on a clean checkout with no
     embeddings, no LLM, no BEIR download — just the committed cache. This is what the UI
     screenshot is rendered from."""
-    from datasets import load_dataset
     import datasets as _ds
+    from datasets import load_dataset
     _ds.disable_progress_bars()
 
     gen = json.load(open(f"{P6LLM}/gen_answers.json"))
