@@ -4,7 +4,7 @@
     python -m src.predict --condition strong --qid 2498
     python -m src.predict --condition adversarial --qid 2498   # watch the poisoning
 
-Loads the FiQA corpus + its cached E5 embeddings, runs retrieve→(HyDE×N)→generate with
+Loads the FiQA corpus and its E5 index (built on first use), runs retrieve→(HyDE×N)→generate with
 citation enforcement, and prints the retrieved passages, the grounded answer, and the
 citation-grounding score. Free-text queries support HyDE×N / strong / closed-book; the
 ``oracle`` and ``adversarial`` conditions need ``--qid`` (they read the gold labels).
@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import os
 
+from . import llm
 from .pipeline import ContextCondition, RAGPipeline, load_corpus
 
 EMB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -29,25 +30,35 @@ def main():
     ap.add_argument("--condition", default="hydeN",
                     choices=[c.value for c in ContextCondition])
     ap.add_argument("--corpus", default="fiqa")
-    ap.add_argument("--model", default="haiku")
+    ap.add_argument("--model", default=None, help="override the LLM model name")
     ap.add_argument("--hyde-n", type=int, default=4)
     args = ap.parse_args()
 
     if not args.query and not args.qid:
         ap.error("provide a free-text query or --qid")
 
-    print(f"loading {args.corpus} corpus + E5 cache (first run downloads BEIR)...", flush=True)
-    corpus = load_corpus(args.corpus, EMB_DIR, META_DIR, domain="personal finance and investing")
+    try:
+        provider = llm.resolve_provider()
+    except llm.LLMError as e:
+        raise SystemExit(str(e))
+    model = llm.resolve_model(provider, args.model)
+
+    print(f"loading {args.corpus} (the first run downloads it and builds the search index)...", flush=True)
+    corpus = load_corpus(args.corpus, EMB_DIR, META_DIR, domain="personal finance and investing",
+                         progress=lambda done, total: print(f"  indexed {done}/{total}", flush=True))
     pipe = RAGPipeline(corpus, gen_model=args.model, hyde_n=args.hyde_n)
 
     cond = ContextCondition(args.condition)
     key = args.qid if args.qid else args.query
     is_qid = args.qid is not None
-    res = pipe.answer(key, condition=cond, is_qid=is_qid)
+    try:
+        res = pipe.answer(key, condition=cond, is_qid=is_qid)
+    except llm.LLMError as e:
+        raise SystemExit(str(e))
 
     print("\n" + "=" * 78)
     print(f"Q: {res.question}")
-    print(f"condition={res.condition}  |  model={args.model}  |  latency={res.latency_s}s")
+    print(f"condition={res.condition}  |  model={model}  |  latency={res.latency_s}s")
     if res.hyde_passages:
         print(f"\nHyDE hypotheticals generated: {len(res.hyde_passages)}")
         for i, p in enumerate(res.hyde_passages, 1):

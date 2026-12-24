@@ -4,7 +4,7 @@ Most RAG advice is folk remedies. This project isolates each lever (chunking, em
 
 [![CI](https://github.com/anthonyrodrigues443/RAG-Pipeline-Optimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/anthonyrodrigues443/RAG-Pipeline-Optimizer/actions/workflows/ci.yml)
 
-**Headline: all four cross-encoder re-rankers tested made retrieval worse on all three corpora.** Re-rankers are equalisers. They lift a weak BM25 first stage and drag a strong dense one down onto the same band. The most-recommended RAG lever is a net negative here.
+**Headline: none of the four cross-encoder re-rankers tested gave a meaningful gain over dense retrieval on any of the three corpora.** Reranking E5's top 100 lowered nDCG@10 on SciFact and FiQA for all four; on NFCorpus two lowered it and the two MiniLMs tied (within 0.001). Re-rankers are equalisers. They lift a weak BM25 first stage and drag a strong dense one down onto the same band. The most-recommended RAG lever does not pay for itself here.
 
 | Configuration | Metric | Score |
 |---------------|--------|------:|
@@ -21,10 +21,25 @@ Run it:
 git clone https://github.com/anthonyrodrigues443/RAG-Pipeline-Optimizer.git && cd RAG-Pipeline-Optimizer
 pip install -r requirements.txt
 pytest -q                                                # offline test suite: no data, models, or network
-python -m src.predict "How is freelance income taxed?"   # end-to-end cited answer (first run downloads FiQA)
+python -m src.predict "How is freelance income taxed?"   # end-to-end cited answer (first run builds the index)
 python -m src.evaluate --phase7                          # reproduce the end-to-end comparison table
 streamlit run app.py                                     # interactive demo with the context-poisoning toggle
 ```
+
+**Live answers need an LLM.** `src.predict` and the app's Live tab use whichever of these you have:
+
+```bash
+export ANTHROPIC_API_KEY=...     # Anthropic API (bills your account), or
+ollama pull gemma4:12b           # a free local model through Ollama
+```
+
+If both are available the API key wins. Set `LLM_PROVIDER=ollama` or `LLM_PROVIDER=anthropic` to choose, and
+`OLLAMA_MODEL` or `ANTHROPIC_MODEL` to change the model.
+
+**The first live question builds the search index.** It downloads FiQA and embeds all 57,638 posts, which took
+about 10 minutes on an M5 GPU and 40 on CPU. It happens once and resumes if interrupted. Set
+`EMBED_DEVICE=cpu` if your GPU misbehaves. GPU builds use half precision: full-corpus scores are unchanged to about
+0.0005, but the 40-query samples can move by about 0.01, so build on CPU to reproduce those exactly. The app's other two tabs use saved results and need none of this.
 
 ## Why I built this
 
@@ -48,7 +63,7 @@ flowchart LR
     DOCS[("BEIR corpus<br/>E5-base-v2, whole-doc<br/>(no chunking)")] --> R
     HY --> R["Exact cosine top-k<br/>NumPy matmul · Flat &lt;40k vectors / HNSW above"]
     QE --> R
-    R --> X["❌ no re-ranker<br/>every cross-encoder tested HURT"]
+    R --> X["❌ no re-ranker<br/>no cross-encoder tested gave a real gain"]
     X --> C["top-5 context"]
     C --> G["Haiku generator<br/>cite ONLY the passages"]
     G --> A["Grounded, cited answer"]
@@ -106,7 +121,7 @@ still cites the passages it was handed.*
 | 1 | **Chunking** | Whole-doc; chunking is *encoder-bounded*, not free lift | Best chunker +3.6% on NFCorpus, but fixed 256/512/1024 span just 0.004 nDCG@10 with a 256-tok encoder |
 | 2 | **Embedding** | **E5-base-v2** — the dominant lever | MiniLM→E5 = +12.2%/+10.7% nDCG@10, ~3× any chunking gain; hybrid BM25+dense RRF *hurt* |
 | 3 | **Index** | Exact Flat below ~40k vectors; HNSW above | IVF is Pareto-dominated at every N; ANN *loses* nDCG to save sub-ms below the crossover |
-| 4 | **Re-ranker** | **None** | Every cross-encoder *hurt* a strong E5 stage; the 278M model was worse than the 22M one |
+| 4 | **Re-ranker** | **None** | No cross-encoder gave a meaningful gain over a strong E5 stage, and most hurt it; the 278M model was worse than the 22M one |
 | 5 | **Query transform** | **HyDE×N** (avg of N hypotheticals) | Only transform positive on all 3 corpora; single-HyDE flipped sign by domain (+0.12 / −0.075) |
 | 6 | **Generation** | Cheap model + citation enforcement; frontier only on the hard tail | Retrieval past "good enough" barely moves the answer; wrong retrieval poisons it below closed-book |
 | 7 | **End-to-end** | Optimal pipeline ties the gold oracle; spend budget on retrieval *reliability* | HyDE×N correctness 0.604 = oracle; live pipeline ships a cited answer (grounding 1.00) |
@@ -241,8 +256,8 @@ vs whole-document?
 <tr>
 <td valign="top" width="38%">
 
-**What was tested:** A cross-encoder re-ranker zoo (TinyBERT-L2 4M → MiniLM-L6/L12 → BGE-base 278M) plus an LLM listwise re-ranker (GPT-5.x / Claude Opus & Haiku), re-scoring E5's top-100 across SciFact/NFCorpus/FiQA. Hypothesis: bigger re-ranker → higher nDCG@10. **Result: every re-ranker on every corpus underperformed the E5 baseline** (mean −0.013 to −0.069), and the 278M BGE was the *worst* on 2 of 3.<br><br>
-**What worked best:** Not re-ranking at all. The only config that beat E5 was MiniLM-L6 at **depth-10** on FiQA (0.4037 vs 0.3987, +0.005) — re-rank shallow or skip.
+**What was tested:** A cross-encoder re-ranker zoo (TinyBERT-L2 4M → MiniLM-L6/L12 → BGE-base 278M) plus an LLM listwise re-ranker (GPT-5.x / Claude Opus & Haiku), re-scoring E5's top-100 across SciFact/NFCorpus/FiQA. Hypothesis: bigger re-ranker → higher nDCG@10. **Result: no cross-encoder meaningfully beat the E5 baseline on any corpus; 10 of 12 runs were worse and the two MiniLMs tied it on NFCorpus** (mean −0.013 to −0.069), and the 278M BGE was the *worst* on 2 of 3.<br><br>
+**What worked best:** Not re-ranking at all. The only cross-encoder config to beat E5 by more than 0.001 was MiniLM-L6 at **depth-10** on FiQA (0.4037 vs 0.3987, +0.005) — re-rank shallow or skip.
 
 </td>
 <td align="center" width="24%">
@@ -376,8 +391,8 @@ python -m src.predict --qid 2498 --condition adversarial   # watch context poiso
 jupyter nbconvert --to notebook --execute notebooks/phase1_foundation_chunking.ipynb
 ```
 
-> **Apple-Silicon note:** torch MPS segfaults and faiss-cpu deadlocks against torch's libomp in this stack, so the
-> encoder runs on CPU and top-k uses an exact numpy matmul (Phase 3 showed this *wins* below ~40k vectors anyway).
+> **Apple-Silicon note:** torch MPS segfaulted during the original runs (it works on torch 2.16.0) and faiss-cpu deadlocks against torch's libomp in this stack, so
+> questions are encoded on CPU and top-k uses an exact numpy matmul (Phase 3 showed this *wins* below ~40k vectors anyway).
 > See `src/retrieval_eval.topk_search`.
 
 ### Repo layout
@@ -386,12 +401,13 @@ src/
   pipeline.py        the optimal RAG pipeline (E5 whole-doc + HyDE×N + no rerank + cited gen)
   predict.py         single-query inference CLI
   evaluate.py        eval suite + the Phase-7 end-to-end comparison (--phase7)
-  llm.py             Claude/Codex CLI harness + RAGAS judge/citation parsers
+  index.py           builds the E5 search index on first use
+  llm.py             Anthropic API / Ollama generator + RAGAS judge/citation parsers
   retrieval_eval.py  TREC/BEIR metrics (validated vs published BM25) + exact top-k
   chunking.py        the Phase-1 chunker registry
 app.py             Streamlit demo (cached + live modes; the poisoning toggle)
 notebooks/         the research, phase by phase (executed, with outputs)
-tests/             45 offline pytest tests (no data/models/network)
+tests/             57 offline pytest tests (no data/models/network)
 results/           metrics.json, per-phase CSVs, plots, UI screenshot, demo JSON
 reports/           detailed per-phase research reports + final_report.md
 models/            model_card.md (the pipeline has no trained weights — it's a recipe)

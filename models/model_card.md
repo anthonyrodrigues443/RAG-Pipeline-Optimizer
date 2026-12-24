@@ -37,7 +37,7 @@ Hugging Face / Google Model Card format.
 3. **Query transform — HyDE×N (when an LLM budget exists).** Phase 5: average the query vector
    with N hypothetical-answer vectors. The only transform that helped on all three corpora;
    single-HyDE and step-back flipped sign by domain. Free **PRF** is the budget-free fallback.
-4. **Re-ranker — none.** Phase 4: every cross-encoder tested *hurt* a strong E5 first stage,
+4. **Re-ranker — none.** Phase 4: no cross-encoder tested gave a meaningful gain over a strong E5 first stage,
    and Phase 6 showed it stays redundant even on HyDE×N's higher-recall candidates.
 5. **Generator — Claude Haiku with citation enforcement.** Phase 6: a cheap generator on good
    retrieval matches a frontier generator for the easy/mid majority; reserve Opus/GPT for the
@@ -64,7 +64,8 @@ Hugging Face / Google Model Card format.
 | Adversarial | 0.250 | 0.83 | 1.00 |
 
 **Latency (live, CPU):** ~37 s/query for the HyDE×N path (2 sequential Claude CLI calls + E5
-encode). The token-cost math is representative of API usage; the wall-clock includes CLI
+encode), measured with the earlier CLI-based generator. The live pipeline now calls the Anthropic API
+or a local Ollama model directly. The token-cost math is representative of API usage; the wall-clock includes CLI
 startup — expect 5-10× speedup via the direct API.
 
 ## Limitations & ethical considerations
@@ -85,7 +86,7 @@ startup — expect 5-10× speedup via the direct API.
 
 ```bash
 pip install -r requirements.txt
-pytest -q                              # 45 offline tests
+pytest -q                              # 57 offline tests
 python -m src.evaluate --phase7        # deterministic end-to-end table + plot
 python -m src.predict "How is freelance income taxed for a sole proprietor?"
 ```

@@ -74,12 +74,12 @@ def test_retriever_asserts_shape_mismatch():
 
 @pytest.fixture
 def patched_llm(monkeypatch):
-    """call_claude returns a cited canned answer; HyDE prompt yields fixed hypotheticals."""
-    def fake_call(prompt, model="haiku", timeout=90):
+    """generate returns a cited canned answer; HyDE prompt yields fixed hypotheticals."""
+    def fake_call(prompt, model=None, timeout=180):
         if "hypothetical passages" in prompt:
             return "1. hypo one about tax.\n2. hypo two about tax."
         return "The answer is grounded in the context [d1]."
-    monkeypatch.setattr(P.llm, "call_claude", fake_call)
+    monkeypatch.setattr(P.llm, "generate", fake_call)
     return fake_call
 
 

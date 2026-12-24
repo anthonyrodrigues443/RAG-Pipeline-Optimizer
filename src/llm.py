@@ -1,20 +1,25 @@
-"""LLM harness — local CLI calls to Claude / Codex, plus defensive parsers.
+"""LLM access for the live pipeline, plus the parsers for the evaluation judge.
 
-Factored out of ``notebooks/phase6_generation_ragas.ipynb`` so the production pipeline,
-the Streamlit app and the test-suite all share *one* implementation of every LLM call.
+``generate`` sends one prompt to either the Anthropic API or a local Ollama model, chosen by
+``resolve_provider``. Failures raise ``LLMError`` with a message fit to show the user.
 
-The model is invoked through the locally-installed ``claude`` and ``codex`` CLIs (Anthony's
-Max plan → $0 marginal cost). All call paths are wrapped so a missing CLI, a timeout or a
-usage-limit cap degrades to a sentinel ``__ERROR__...`` string instead of raising — callers
-filter those out rather than crash. None of this module imports heavy ML deps, so it is
-safe to unit-test on a clean checkout.
+The published results in ``results/`` came from an earlier version that called Claude Haiku
+through the Claude Code CLI, so live answers will not match them word for word.
+
+No heavy ML imports here, so it is safe to unit-test on a clean checkout.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import urllib.error
+import urllib.request
 from typing import Optional
+
+DEFAULT_ANTHROPIC_MODEL = "claude-haiku-5-5"
+DEFAULT_OLLAMA_MODEL = "gemma4:12b"
 
 # Costs are representative 2026 API token prices (~250 in / ~120 out per RAG-gen call),
 # NOT the CLI's wall-clock — see the README "honest reporting" note. Used only for the
@@ -26,21 +31,103 @@ COST_PER_CALL_USD = {
 }
 
 
-def call_claude(prompt: str, model: str = "haiku", timeout: int = 90) -> str:
-    """Run the Claude CLI in one-shot print mode. Returns stdout, or ``__ERROR__...``.
+class LLMError(RuntimeError):
+    """The generator is not set up, or its request failed. The message says what to do."""
 
-    ``--no-session-persistence`` and ``--disable-slash-commands`` keep the call hermetic so
-    repeated invocations are deterministic and cannot pick up stray session state.
-    """
+
+SETUP_HELP = ("No LLM is set up. Either set ANTHROPIC_API_KEY, or install Ollama "
+              f"(https://ollama.com) and run: ollama pull {DEFAULT_OLLAMA_MODEL}")
+
+
+def _ollama_url() -> str:
+    host = os.environ.get("OLLAMA_HOST") or "127.0.0.1:11434"
+    return (host if "://" in host else f"http://{host}").rstrip("/")
+
+
+def _ollama_is_running() -> bool:
     try:
-        r = subprocess.run(
-            ["claude", "--print", "--model", model,
-             "--no-session-persistence", "--disable-slash-commands"],
-            input=prompt, capture_output=True, text=True, timeout=timeout,
-        )
-        return r.stdout.strip() or "__ERROR__empty"
-    except Exception as e:  # FileNotFoundError (no CLI), TimeoutExpired, usage caps
-        return "__ERROR__" + str(e)[:80]
+        with urllib.request.urlopen(f"{_ollama_url()}/api/version", timeout=2):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
+def resolve_provider() -> str:
+    """``LLM_PROVIDER`` if set, else Anthropic when a key is present, else a running Ollama."""
+    provider = os.environ.get("LLM_PROVIDER", "auto").strip().lower() or "auto"
+    if provider in ("anthropic", "ollama"):
+        return provider
+    if provider != "auto":
+        raise LLMError(f"LLM_PROVIDER must be auto, anthropic or ollama, not {provider!r}.")
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return "anthropic"
+    if _ollama_is_running():
+        return "ollama"
+    raise LLMError(SETUP_HELP)
+
+
+def resolve_model(provider: str, model: Optional[str] = None) -> str:
+    if model:
+        return model
+    if provider == "anthropic":
+        return os.environ.get("ANTHROPIC_MODEL") or DEFAULT_ANTHROPIC_MODEL
+    return os.environ.get("OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL
+
+
+def generate(prompt: str, model: Optional[str] = None, timeout: int = 180) -> str:
+    """Send one prompt to the configured LLM and return its text. Raises ``LLMError``."""
+    provider = resolve_provider()
+    call = _call_anthropic if provider == "anthropic" else _call_ollama
+    text = call(prompt, resolve_model(provider, model), timeout).strip()
+    if not text:
+        raise LLMError("The LLM returned an empty answer. Try again.")
+    return text
+
+
+def _call_anthropic(prompt: str, model: str, timeout: int) -> str:
+    try:
+        import anthropic
+    except ImportError as e:
+        raise LLMError("The Anthropic SDK is missing. Run: pip install anthropic") from e
+    try:
+        response = anthropic.Anthropic(timeout=timeout).messages.create(
+            model=model, max_tokens=8192, messages=[{"role": "user", "content": prompt}])
+    except anthropic.AuthenticationError as e:
+        raise LLMError("Anthropic rejected the API key. Check ANTHROPIC_API_KEY.") from e
+    except anthropic.NotFoundError as e:
+        raise LLMError(f"Anthropic has no model named {model!r}.") from e
+    except anthropic.RateLimitError as e:
+        raise LLMError("Anthropic rate limit reached. Wait a moment and try again.") from e
+    except anthropic.APIStatusError as e:
+        raise LLMError(f"Anthropic API error {e.status_code}: {e.message}") from e
+    except anthropic.APIConnectionError as e:
+        raise LLMError("Could not reach the Anthropic API. Check your connection.") from e
+    except anthropic.AnthropicError as e:
+        raise LLMError(f"Anthropic client error: {e}") from e
+    if response.stop_reason == "refusal":
+        raise LLMError("The model declined to answer this question.")
+    if response.stop_reason == "max_tokens":
+        raise LLMError("The answer was cut off at the token limit. Try again.")
+    return "".join(b.text for b in response.content if b.type == "text")
+
+
+def _call_ollama(prompt: str, model: str, timeout: int) -> str:
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}],
+                       "stream": False, "think": False}).encode()
+    request = urllib.request.Request(f"{_ollama_url()}/api/chat", data=body,
+                                     headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as r:
+            return json.load(r).get("message", {}).get("content", "")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise LLMError(f"Ollama does not have {model!r}. Run: ollama pull {model} "
+                           f"(or set OLLAMA_MODEL to one you have)") from e
+        raise LLMError(f"Ollama error {e.code}: {e.read().decode(errors='replace')[:200]}") from e
+    except TimeoutError as e:
+        raise LLMError(f"Ollama took longer than {timeout}s. Try a smaller model.") from e
+    except (OSError, ValueError) as e:
+        raise LLMError(f"Could not reach Ollama at {_ollama_url()}. Is it running?") from e
 
 
 def call_codex(prompt: str, timeout: int = 180) -> str:

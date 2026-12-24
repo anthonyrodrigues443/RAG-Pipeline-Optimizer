@@ -9,7 +9,7 @@ Two layers:
    produces the headline *optimal-pipeline vs naive-RAG* table, end to end (retrieval **and**
    answer correctness), with **zero new LLM calls** so the result is deterministic.
 
-The retrieval axis is recomputed live from the committed-elsewhere ``.npy`` cache; the
+The retrieval axis is recomputed from the E5 vectors (built on first run); the
 generation axis is replayed from the Phase-6 judge cache. The two are stitched into one
 story: *what does the whole pipeline buy you over naive top-k retrieval + generate?*
 """
@@ -21,6 +21,7 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
+from .index import EMB_TAG, ensure_embeddings, save_ids
 from .llm import CORRECTNESS_SCORE, citation_grounding, faithfulness, parse_judge
 from .retrieval_eval import evaluate as retrieval_metrics
 
@@ -128,17 +129,26 @@ def _corpus_meta(name: str):
     meta_dir = os.path.join(HERE, "data/processed/meta")
     di = os.path.join(meta_dir, f"{name}_doc_ids.json")
     qi = os.path.join(meta_dir, f"{name}_q_ids.json")
+    docs = {str(r["_id"]): ((r["title"] + ". " + r["text"]).strip() if r["title"] else r["text"])
+            for r in load_dataset(f"BeIR/{name}", "corpus", split="corpus")}
+    queries = {str(r["_id"]): r["text"]
+               for r in load_dataset(f"BeIR/{name}", "queries", split="queries")}
     if os.path.exists(di) and os.path.exists(qi):
         doc_ids = [str(x) for x in json.load(open(di))]
         q_ids = [str(x) for x in json.load(open(qi))]
-    else:  # rebuild order from BEIR (matches how the cache was written)
-        corpus = load_dataset(f"BeIR/{name}", "corpus", split="corpus")
-        queries = load_dataset(f"BeIR/{name}", "queries", split="queries")
-        doc_ids = [str(r["_id"]) for r in corpus]
-        q_ids = [str(r["_id"]) for r in queries if str(r["_id"]) in qrels]
+    else:  # BEIR order, which is how the cache is written
+        doc_ids = list(docs)
+        q_ids = [q for q in queries if q in qrels]
+        save_ids(di, doc_ids)
+        save_ids(qi, q_ids)
 
-    D = np.load(f"{EMB_DIR}/E5-base-v2__{name}_docs.npy").astype("float32")
-    Q = np.load(f"{EMB_DIR}/E5-base-v2__{name}_q.npy").astype("float32")
+    def show(done, total):
+        print(f"  {name}: indexed {done}/{total}", flush=True)
+
+    D = ensure_embeddings(f"{EMB_DIR}/{EMB_TAG}__{name}_docs.npy",
+                          [docs[d] for d in doc_ids], "passage: ", show)
+    Q = ensure_embeddings(f"{EMB_DIR}/{EMB_TAG}__{name}_q.npy",
+                          [queries[q] for q in q_ids], "query: ")
     return doc_ids, q_ids, qrels, D, Q
 
 

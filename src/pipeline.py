@@ -9,7 +9,7 @@ Every design choice here is a *finding*, not a default:
   index (IVF/HNSW) *loses* nDCG to save sub-millisecond latency; the crossover where it pays
   is ~40k. FiQA (57k) is just past it, but Flat is still correct and trivially reproducible,
   so we default to Flat and document the HNSW switch.
-* **Re-ranker:** **none.** Phase 4 — every cross-encoder tested *hurt* a strong E5 first stage;
+* **Re-ranker:** **none.** Phase 4 — no cross-encoder tested gave a real gain over E5;
   Phase 6 — it stays redundant even on HyDE×N's higher-recall candidates.
 * **Query transform:** **HyDE×N** (average the query vector with N hypothetical-answer vectors)
   when an LLM budget exists. Phase 5 — the only transform that helped on all three corpora;
@@ -32,10 +32,9 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from . import llm
+from .index import EMB_TAG, Progress, ensure_embeddings, load_encoder
 from .retrieval_eval import topk_search
 
-E5_MODEL = "intfloat/e5-base-v2"
-EMB_TAG = "E5-base-v2"          # cache-file prefix written by Phases 2-6
 DEFAULT_HYDE_N = 4              # query + 4 hypotheticals → 5-vector mean (Phase-5 best)
 
 
@@ -71,10 +70,7 @@ class E5Retriever:
 
     def _load_encoder(self):
         if self._encoder is None:
-            from sentence_transformers import SentenceTransformer
-            m = SentenceTransformer(E5_MODEL, device="cpu")
-            m.max_seq_length = 512
-            self._encoder = m
+            self._encoder = load_encoder(device="cpu")
         return self._encoder
 
     def encode_query(self, texts: List[str]) -> np.ndarray:
@@ -138,12 +134,12 @@ class RAGCorpus:
 
 
 def load_corpus(name: str, emb_dir: str, meta_dir: Optional[str] = None,
-                domain: str = "the document collection") -> RAGCorpus:
-    """Load a BEIR corpus + its cached E5 embeddings into a ready-to-query ``RAGCorpus``.
+                domain: str = "the document collection",
+                progress: Optional[Progress] = None) -> RAGCorpus:
+    """Load a BEIR corpus and its E5 vectors, building the vectors on first use.
 
-    Document/query *id order* is pinned from ``meta/{name}_doc_ids.json`` when present (that
-    is the exact order the ``.npy`` cache was built in); otherwise it falls back to the BEIR
-    load order, which is how the cache was originally written.
+    Rows follow ``meta/{name}_doc_ids.json`` when present (the order the ``.npy`` was built
+    in), otherwise BEIR load order. ``progress(done, total)`` is called during a build.
     """
     from collections import defaultdict
 
@@ -164,8 +160,8 @@ def load_corpus(name: str, emb_dir: str, meta_dir: Optional[str] = None,
     queries_d = {q: t for q, t in qtext_all.items() if q in qrels}
 
     doc_ids = _load_ids(meta_dir, f"{name}_doc_ids.json") or list(docs)
-    D = np.load(os.path.join(emb_dir, f"{EMB_TAG}__{name}_docs.npy")).astype("float32")
-    assert D.shape[0] == len(doc_ids), (name, D.shape, len(doc_ids))
+    D = ensure_embeddings(os.path.join(emb_dir, f"{EMB_TAG}__{name}_docs.npy"),
+                          [docs[d] for d in doc_ids], "passage: ", progress)
 
     return RAGCorpus(name=name, docs=docs, queries=queries_d, qrels=qrels,
                      retriever=E5Retriever(D, doc_ids), domain=domain)
@@ -239,7 +235,7 @@ class RAGResult:
 class RAGPipeline:
     """Orchestrates retrieve → build context → generate, with the Phase-6 condition switch."""
 
-    def __init__(self, corpus: RAGCorpus, gen_model: str = "haiku",
+    def __init__(self, corpus: RAGCorpus, gen_model: Optional[str] = None,
                  hyde_n: int = DEFAULT_HYDE_N, top_k: int = 5, snippet_words: int = 110):
         self.corpus = corpus
         self.gen_model = gen_model
@@ -262,7 +258,7 @@ class RAGPipeline:
 
         hyde_passages: List[str] = []
         if condition == ContextCondition.HYDE_N:
-            raw = llm.call_claude(hyde_prompt(question, c.domain, self.hyde_n), self.gen_model)
+            raw = llm.generate(hyde_prompt(question, c.domain, self.hyde_n), self.gen_model)
             hyde_passages = parse_hypotheticals(raw, self.hyde_n)
             qvec = c.retriever.hyde_vectors(question, hyde_passages)
             ranked = c.retriever.search_vec(qvec, 100)
@@ -294,7 +290,7 @@ class RAGPipeline:
         context = self.build_context(ids)
         question = self.corpus.queries.get(query, query) if is_qid else query
         prompt = generation_prompt(question, self.corpus.domain, context)
-        ans = llm.call_claude(prompt, self.gen_model)
+        ans = llm.generate(prompt, self.gen_model)
         dt = time.time() - t0
         return RAGResult(
             question=question, condition=condition.value, context=context, answer=ans,

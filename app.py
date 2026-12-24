@@ -11,20 +11,28 @@ Two modes:
 * **Cached demo** (default) — 24 real FiQA queries × 5 conditions replayed from
   ``results/phase7_demo.json``. No model, no embeddings, no downloads → runs anywhere, and is
   what the README screenshot is taken from.
-* **Live** — type your own question; runs the real pipeline (E5 + HyDE×N + Haiku). Requires
-  the cached embeddings + the local ``claude`` CLI.
+* **Live** — type your own question; runs the real pipeline (E5 + HyDE×N + an LLM). Builds the
+  search index on first use and needs ``ANTHROPIC_API_KEY`` or a local Ollama model.
 """
 from __future__ import annotations
 
 import json
 import os
+import threading
 
 import pandas as pd
 import streamlit as st
 
+from src import llm
+from src.index import EMB_TAG
+from src.pipeline import ContextCondition, RAGPipeline, load_corpus
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, "results")
 DEMO_PATH = os.path.join(RES, "phase7_demo.json")
+EMB_DIR = os.path.join(HERE, "data/processed/emb_cache")
+META_DIR = os.path.join(HERE, "data/processed/meta")
+INDEX_PATH = os.path.join(EMB_DIR, f"{EMB_TAG}__fiqa_docs.npy")
 
 COND_META = {
     "oracle": ("Oracle (gold passages)", "🟢",
@@ -46,6 +54,28 @@ st.set_page_config(page_title="RAG Pipeline Optimizer", page_icon="🔍", layout
 @st.cache_data
 def load_demo():
     return json.load(open(DEMO_PATH))
+
+
+@st.cache_resource
+def pipeline_holder() -> dict:
+    """One loaded pipeline shared by every session, with a lock so it is only built once."""
+    return {"pipe": None, "lock": threading.Lock()}
+
+
+def live_pipeline() -> RAGPipeline:
+    holder = pipeline_holder()
+    with st.spinner("loading the search index…"), holder["lock"]:
+        if holder["pipe"] is None:
+            bar = st.empty()
+
+            def show(done: int, total: int):
+                bar.progress(done / total, text=f"building the search index: {done:,} of {total:,} posts")
+
+            corpus = load_corpus("fiqa", EMB_DIR, META_DIR, domain="personal finance and investing",
+                                 progress=show)
+            bar.empty()
+            holder["pipe"] = RAGPipeline(corpus)
+    return holder["pipe"]
 
 
 def score_badges(c: dict):
@@ -87,7 +117,7 @@ with st.sidebar:
     st.markdown(
         "- **Encoder** E5-base-v2, *whole-doc* (no chunking)\n"
         "- **Index** exact NumPy top-k (Flat < 40k vectors)\n"
-        "- **Re-ranker** ❌ *none* — every one tested hurt\n"
+        "- **Re-ranker** ❌ *none* — no cross-encoder tested gave a real gain\n"
         "- **Query** HyDE×N (avg of 4 hypotheticals)\n"
         "- **Generator** Haiku + citation enforcement"
     )
@@ -162,18 +192,24 @@ with tab_poison:
         st.image(img, caption="Phase 7 — end-to-end: retrieval lift (left) and the poisoning cliff (right)")
 
 with tab_live:
-    st.markdown("Run the **real** pipeline on your own question (needs cached E5 embeddings + the `claude` CLI).")
+    st.markdown("Run the **real** pipeline on your own question about personal finance.")
+    try:
+        provider = llm.resolve_provider()
+        st.caption(f"Answers come from {provider} · {llm.resolve_model(provider)}")
+    except llm.LLMError as e:
+        st.warning(str(e))
+    if not os.path.exists(INDEX_PATH):
+        st.info("The first question downloads the FiQA posts and builds the search index (57,638 posts). "
+                "That took about 10 minutes on an M5 GPU and 40 on CPU. It only happens "
+                "once, and it resumes if interrupted.")
     q = st.text_input("Your question", "How is freelance income taxed for a sole proprietor?")
-    cond_live = st.selectbox("Condition", ["hydeN", "strong", "closed_book"], index=0)
-    if st.button("Run pipeline", type="primary"):
+    cond_live = st.selectbox("Condition", ["hydeN", "strong", "closed_book"], index=0,
+                             format_func=lambda c: COND_META[c][0])
+    if st.button("Run pipeline", type="primary", disabled=not q.strip()):
         try:
-            from src.pipeline import ContextCondition, RAGPipeline, load_corpus
-            with st.spinner("loading corpus + E5 (first run downloads BEIR)…"):
-                corpus = load_corpus("fiqa", os.path.join(HERE, "data/processed/emb_cache"),
-                                     os.path.join(HERE, "data/processed/meta"),
-                                     domain="personal finance and investing")
-                pipe = RAGPipeline(corpus)
-            with st.spinner("retrieving + generating (HyDE×N issues 2 LLM calls)…"):
+            llm.resolve_provider()
+            pipe = live_pipeline()
+            with st.spinner("searching and writing the answer…"):
                 res = pipe.answer(q, ContextCondition(cond_live), is_qid=False)
             if res.hyde_passages:
                 with st.expander(f"HyDE hypotheticals ({len(res.hyde_passages)})"):
@@ -183,11 +219,13 @@ with tab_live:
             st.write(res.answer)
             cg = res.citation_grounding
             st.metric("Citation grounding", f"{cg:.2f}" if cg is not None else "—")
-            st.metric("Latency (incl. CLI overhead)", f"{res.latency_s}s")
+            st.metric("Latency", f"{res.latency_s}s")
             if res.context:
                 with st.expander("Retrieved context"):
                     for lab, did, txt in res.context:
                         st.markdown(f"`[{lab}]` **doc {did}** — {txt[:200]}…")
+        except llm.LLMError as e:
+            st.error(str(e))
         except Exception as e:
-            st.error(f"Live mode unavailable: {e}")
-            st.caption("Use the Explore / Poisoning tabs — they run from the cached demo data.")
+            st.error(f"The live pipeline failed: {e}")
+            st.caption("The Explore and Poisoning tabs still work. They use saved results.")
