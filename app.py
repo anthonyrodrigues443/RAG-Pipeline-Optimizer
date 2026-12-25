@@ -37,6 +37,7 @@ jobs: "OrderedDict[str, dict]" = OrderedDict()
 run_lock = threading.Lock()
 pipeline: Optional[RAGPipeline] = None
 building: dict = {}
+building_lock = threading.Lock()   # held only for the dict ops below, never across the build
 
 
 class Question(BaseModel):
@@ -55,14 +56,16 @@ def get_pipeline(job: dict) -> RAGPipeline:
         job["stage"] = "loading"
 
         def show(done: int, total: int):
-            building.update(stage="indexing", done=done, total=total)
-            job.update(building)
+            with building_lock:
+                building.update(stage="indexing", done=done, total=total)
+                job.update(building)
 
         try:
             loaded = RAGPipeline(load_corpus("fiqa", EMB_DIR, META_DIR, progress=show,
                                              domain="personal finance and investing"))
         finally:
-            building.clear()
+            with building_lock:
+                building.clear()
         loaded.corpus.retriever.encode_query(["warm up"])
         pipeline = loaded
     return pipeline
@@ -140,8 +143,12 @@ def ask(body: Question):
 def progress(job_id: str):
     if job_id not in jobs:
         raise HTTPException(404, "That question is no longer available. Ask it again.")
-    job = jobs[job_id]
-    return {**job, **building} if job["stage"] == "waiting" else dict(job)
+    snapshot = dict(jobs[job_id])
+    if snapshot["stage"] != "waiting":
+        return snapshot
+    with building_lock:
+        snapshot.update(building)
+    return snapshot
 
 
 if __name__ == "__main__":
