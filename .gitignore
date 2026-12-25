@@ -6,6 +6,9 @@ models/*.pkl
 models/*.faiss
 *.npy
 
+# API keys
+.env
+
 # Python
 __pycache__/
 *.pyc

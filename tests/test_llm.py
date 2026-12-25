@@ -17,6 +17,10 @@ def test_citation_grounding_out_of_range():
     assert llm.citation_grounding("see [d1] and [d5]", n_ctx=2) == 0.5
 
 
+def test_citation_grounding_counts_grouped_citations():
+    assert llm.citation_grounding("see [d1, d2] and [d9, d3]", n_ctx=3) == 0.75
+
+
 def test_citation_grounding_none_when_no_citations():
     assert llm.citation_grounding("no citations at all", n_ctx=3) is None
 

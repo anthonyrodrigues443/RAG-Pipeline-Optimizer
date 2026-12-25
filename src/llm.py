@@ -35,13 +35,25 @@ class LLMError(RuntimeError):
     """The generator is not set up, or its request failed. The message says what to do."""
 
 
-SETUP_HELP = ("No LLM is set up. Either set ANTHROPIC_API_KEY, or install Ollama "
-              f"(https://ollama.com) and run: ollama pull {DEFAULT_OLLAMA_MODEL}")
+SETUP_HELP = ("No LLM is set up. Either add ANTHROPIC_API_KEY to a .env file in the project folder and "
+              f"restart, or install Ollama (https://ollama.com) and run: ollama pull {DEFAULT_OLLAMA_MODEL}")
+ENV_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+
+
+def load_env_file(path: str = ENV_PATH) -> None:
+    """Read settings from ``.env``. Variables already set in the shell win."""
+    from dotenv import load_dotenv
+
+    load_dotenv(path)
 
 
 def _ollama_url() -> str:
-    host = os.environ.get("OLLAMA_HOST") or "127.0.0.1:11434"
-    return (host if "://" in host else f"http://{host}").rstrip("/")
+    host = (os.environ.get("OLLAMA_HOST") or "127.0.0.1").rstrip("/")
+    if "://" not in host:
+        if host.count(":") > 1 and not host.startswith("["):
+            host = f"[{host}]"
+        host = f"http://{host}" if re.search(r":\d+$", host) else f"http://{host}:11434"
+    return host
 
 
 def _ollama_is_running() -> bool:
@@ -84,22 +96,31 @@ def generate(prompt: str, model: Optional[str] = None, timeout: int = 180) -> st
     return text
 
 
+def check(model: Optional[str] = None) -> None:
+    """Make one tiny request, so setup problems show up before any slow work."""
+    generate("Reply with OK.", model)
+
+
 def _call_anthropic(prompt: str, model: str, timeout: int) -> str:
     try:
         import anthropic
     except ImportError as e:
         raise LLMError("The Anthropic SDK is missing. Run: pip install anthropic") from e
     try:
-        response = anthropic.Anthropic(timeout=timeout).messages.create(
+        response = anthropic.Anthropic(timeout=timeout, max_retries=1).messages.create(
             model=model, max_tokens=8192, messages=[{"role": "user", "content": prompt}])
+    except TypeError as e:
+        raise LLMError("No Anthropic API key found. Add ANTHROPIC_API_KEY to .env and restart.") from e
     except anthropic.AuthenticationError as e:
-        raise LLMError("Anthropic rejected the API key. Check ANTHROPIC_API_KEY.") from e
+        raise LLMError("Anthropic rejected the API key. Check ANTHROPIC_API_KEY in .env and restart.") from e
     except anthropic.NotFoundError as e:
         raise LLMError(f"Anthropic has no model named {model!r}.") from e
     except anthropic.RateLimitError as e:
         raise LLMError("Anthropic rate limit reached. Wait a moment and try again.") from e
     except anthropic.APIStatusError as e:
         raise LLMError(f"Anthropic API error {e.status_code}: {e.message}") from e
+    except anthropic.APITimeoutError as e:
+        raise LLMError(f"Anthropic took longer than {timeout}s. Try again.") from e
     except anthropic.APIConnectionError as e:
         raise LLMError("Could not reach the Anthropic API. Check your connection.") from e
     except anthropic.AnthropicError as e:
@@ -160,16 +181,16 @@ def is_error(text: Optional[str]) -> bool:
 # Parsers — both are pure functions over a string, so they unit-test with no CLI.
 # ---------------------------------------------------------------------------
 
-_CITE = re.compile(r"\[d(\d+)\]")
+_CITE = re.compile(r"\[(d\d+(?:\s*,\s*d\d+)*)\]")
 
 
 def citation_grounding(answer: str, n_ctx: int) -> Optional[float]:
-    """Fraction of ``[dN]`` citations that point at a passage actually in the window.
+    """Fraction of ``[d1]`` or ``[d1, d2]`` citations that point at a passage actually in the window.
 
     Returns ``None`` when the answer emits no citation at all (excluded from the mean
     rather than scored 0 — a closed-book answer legitimately cites nothing).
     """
-    cites = _CITE.findall(answer or "")
+    cites = [n for group in _CITE.findall(answer or "") for n in re.findall(r"\d+", group)]
     if not cites:
         return None
     ok = sum(1 for x in cites if 1 <= int(x) <= n_ctx)

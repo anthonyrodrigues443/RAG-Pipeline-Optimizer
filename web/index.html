@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ask a money question</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d0e18);--ink:light-dark(#14110f,#f1f1f6);--soft:light-dark(#5b5d6b,#a5a8ba);--line:light-dark(#d9dbe4,#2d3044);--blue:light-dark(#1d2bd8,#98a2ff);--tint:light-dark(#eef0ff,#1b1f45);--on:light-dark(#fff,#0d0e18)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+main,.in{max-width:1080px;margin:auto;padding-inline:clamp(18px,5vw,48px)}
+main{padding-block:clamp(36px,7vw,84px) clamp(48px,7vw,88px)}
+h1,h2{font-family:Spectral,Georgia,serif;font-weight:500;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(36px,6vw,52px)}
+h2{font-size:clamp(28px,4vw,38px)}
+h3{font-size:15px;font-weight:600;margin:0 0 12px}
+.lead{margin:14px 0 28px;color:var(--soft);max-width:56ch}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+form{display:flex;gap:10px}
+form input{flex:1;height:60px;padding:0 20px;border:2px solid var(--ink);border-radius:12px;background:var(--bg)}
+form button{height:60px;padding:0 30px;border:0;border-radius:12px;background:var(--blue);color:var(--on);font-weight:600}
+form button:disabled{opacity:.55;cursor:default}
+.try{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:12px;font-size:15px}
+.try button{min-height:44px;padding:0;border:0;background:none;color:var(--blue);text-align:left;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+.note{margin:14px 0 0;font-size:15px;color:var(--soft)}
+#result{margin-top:44px;padding-top:36px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(32px,6vw,72px)}
+#asked{font:500 26px/1.25 Spectral,Georgia,serif;margin:0 0 16px;overflow-wrap:anywhere}
+#answer{margin:0;font-size:18px;line-height:1.7;overflow-wrap:anywhere;white-space:pre-line}
+.cite{white-space:nowrap}
+#answer button{min-width:24px;height:24px;margin:0 2px;padding:0 6px;border:0;border-radius:6px;background:var(--tint);color:var(--blue);font-size:13px;font-weight:600;line-height:24px;vertical-align:2px}
+ol{list-style:none;margin:0;padding:0}
+.src{display:grid;grid-template-columns:28px 1fr;gap:10px;padding:12px;margin:0 -12px;border-radius:10px;font-size:15px;line-height:1.55;cursor:pointer;transition:background .2s}
+.src button{align-self:start;margin:-12px 0 -12px -12px;padding:12px;border:0;background:none;color:var(--blue);font-weight:600;text-align:left}
+.src p{margin:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.src.on{background:var(--tint)}.src.on p{display:block;cursor:text}
+@media(hover:hover){.src:hover{background:var(--tint)}}
+details{margin-top:10px;font-size:15px}
+summary{display:inline-flex;align-items:center;min-height:44px;color:var(--blue);cursor:pointer;list-style:none;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+summary::-webkit-details-marker{display:none}
+details ol{list-style:decimal;padding-left:20px;max-width:56ch}
+details li{padding-left:6px;margin-bottom:10px}
+#more{min-height:44px;padding:0;border:0;background:none;color:var(--blue);font-size:15px}
+#meter{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:14px}
+#meter i{display:block;height:100%;width:0;background:var(--blue);transition:width .5s}
+.band{background:#1d2bd8;color:#fff;padding-block:clamp(44px,7vw,84px)}
+.band p{max-width:58ch;margin:14px 0 32px}
+.bar{display:grid;grid-template-columns:200px 1fr;gap:16px;align-items:center;margin-block:12px}
+.bar div{display:flex;align-items:center;gap:12px}
+.bar i{height:34px;border-radius:4px;background:#8f98f5}
+.bar.best i{background:#fff}.bar.best{font-weight:600}
+.band small{display:block;margin-top:28px;font-size:14px;color:#dfe2ff;max-width:70ch}
+@media(max-width:720px){#result{grid-template-columns:minmax(0,1fr)}.bar{grid-template-columns:1fr;gap:4px}}
+@media(max-width:480px){form{flex-direction:column}form input{flex:none;width:100%}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Ask a money question</h1>
+  <p class="lead">It searches 57,638 personal finance posts, then writes a short answer and shows you where it came from.</p>
+  <form id="form">
+    <input id="q" aria-label="Your question" placeholder="How big should my emergency fund be?" minlength="3" maxlength="300" required autocomplete="off">
+    <button id="go">Ask</button>
+  </form>
+  <div class="try" id="try"></div>
+  <p class="note" id="note" hidden></p>
+  <section id="result" hidden>
+    <div>
+      <h2 id="asked"></h2>
+      <p id="answer" aria-live="polite"></p>
+      <div id="meter" hidden><i></i></div>
+      <p class="note" id="meta"></p>
+      <details>
+        <summary>How it works</summary>
+        <ol>
+          <li><b>It guesses.</b> The AI writes four quick made-up answers. They read more like the posts than your question does, so they help the search. They are not used for anything else.</li>
+          <li><b>It searches.</b> A small search model called E5 finds the five posts closest in meaning to your question and the guesses.</li>
+          <li><b>It answers.</b> The AI reads those five posts, writes a short answer and cites the ones it used.</li>
+        </ol>
+      </details>
+    </div>
+    <div id="side" hidden>
+      <h3 id="sideTitle"></h3>
+      <ol id="sources"></ol>
+      <button id="more" type="button"></button>
+    </div>
+  </section>
+</main>
+<section class="band" id="proof" hidden>
+  <div class="in">
+    <h2>Good search makes better answers</h2>
+    <p>The same AI answered the same 24 questions four ways. With posts, it could only use what they said. With no posts, it answered from memory. Given the wrong posts, it mostly said it couldn't find the answer, so it scored lowest.</p>
+    <div id="bars"></div>
+    <small>Average answer score out of 100. Claude Haiku wrote and graded these answers, and 24 questions is a small test. The search used two guesses then and uses four now.</small>
+  </div>
+</section>
+<script>
+{
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+let run=0,showAll=false,view={};
+
+const cited=text=>new Set([...text.matchAll(/\[(d\d+(?:\s*,\s*d\d+)*)\]/g)].flatMap(m=>m[1].match(/\d+/g)));
+
+function paintAnswer(text,sources){
+  const real=new Set(sources.map(s=>s.label.slice(1))),box=$('answer');
+  box.replaceChildren();
+  let at=0;
+  for(const m of text.matchAll(/\[(d\d+(?:\s*,\s*d\d+)*)\]/g)){
+    const cite=el('span',null,'cite');
+    for(const n of m[1].match(/\d+/g).filter(n=>real.has(n))){
+      const b=el('button',n);b.type='button';b.setAttribute('aria-label','Show source '+n);
+      b.onclick=()=>point(n);cite.append(b);
+    }
+    box.append(text.slice(at,m.index),cite);
+    at=m.index+m[0].length;
+    const end=text.slice(at).match(/^[.,;:!?)]+/)?.[0]||'';
+    cite.append(end);at+=end.length;
+  }
+  box.append(text.slice(at));
+}
+
+const num=s=>s.label.slice(1);
+const spread=(post,on)=>{post.classList.toggle('on',on);post.firstChild.setAttribute('aria-expanded',on)};
+
+function makePost(s){
+  const n=num(s),post=el('li',null,'src'),b=el('button',n);
+  const p=el('p',s.text.replaceAll('""','"')+(s.cut??s.text.split(' ').length>=110?'…':''));
+  const flip=()=>spread(post,!post.classList.contains('on'));
+  post.id='s'+n;p.id='p'+n;b.type='button';
+  b.setAttribute('aria-label','Post '+n);b.setAttribute('aria-controls',p.id);
+  b.onclick=e=>{e.stopPropagation();flip()};
+  post.onclick=()=>{if(getSelection().isCollapsed)flip()};
+  post.append(b,p);spread(post,false);
+  return post;
+}
+
+function setPosts(sources,answer=''){
+  if(JSON.stringify(sources)!==JSON.stringify(view.sources))$('sources').replaceChildren(...sources.map(makePost));
+  view={sources,answer};
+  const used=cited(answer),reading=p=>p.classList.contains('on')||p.contains(document.activeElement);
+  showAll=[...$('sources').children].some(p=>reading(p)&&!used.has(p.id.slice(1)));
+  paintPosts();
+}
+
+function paintPosts(){
+  const {sources,answer}=view,named=cited(answer),used=sources.map(num).filter(n=>named.has(n));
+  const some=used.length>0,rest=sources.length-used.length;
+  for(const p of $('sources').children)p.hidden=some&&!showAll&&!used.includes(p.id.slice(1));
+  $('side').hidden=!sources.length;
+  $('sideTitle').textContent=some&&!showAll?'Where this came from':'Posts it found';
+  $('more').hidden=!some||rest<1;
+  $('more').textContent=showAll?'Show only the posts it used':`Show ${rest} more it found but didn't use`;
+}
+$('more').onclick=()=>{showAll=!showAll;paintPosts()};
+
+function point(n){
+  const post=$('s'+n);
+  document.querySelectorAll('.src').forEach(p=>spread(p,p===post));
+  post.firstChild.focus({preventScroll:true});post.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+
+function show(question,answer,sources,meta){
+  answer=answer.replaceAll('**','');
+  $('result').hidden=false;$('meter').hidden=true;
+  $('asked').textContent=question;$('meta').textContent=meta;
+  paintAnswer(answer,sources);setPosts(sources,answer);
+}
+
+function working(job,since){
+  const secs=Math.round((Date.now()-since)/1000);
+  const say={waiting:'Getting ready…',loading:'Loading the posts…',searching:'Searching the posts…',
+    writing:'Found 5 posts. Writing the answer…',
+    indexing:`Reading all the posts for the first time: ${(job.done||0).toLocaleString()} of ${(job.total||0).toLocaleString()}`};
+  const now=say[job.stage]||'Working…';
+  if($('answer').textContent!==now)$('answer').textContent=now;
+  $('meta').textContent=job.stage==='indexing'?'This happens once and can take 10 to 40 minutes. You can leave it running.':`${secs} seconds so far`;
+  $('meter').hidden=job.stage!=='indexing';
+  if(job.total)$('meter').firstElementChild.style.width=100*job.done/job.total+'%';
+  if(job.sources?.length&&!view.sources)setPosts(job.sources);
+}
+
+const call=async(url,opts)=>{
+  const r=await fetch(url,opts),d=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'That question could not be sent.');
+  return d;
+};
+
+$('form').onsubmit=async e=>{
+  e.preventDefault();
+  const question=$('q').value.trim(),mine=++run,since=Date.now();
+  view={};$('go').disabled=true;$('result').hidden=false;$('side').hidden=true;
+  $('asked').textContent=question;working({stage:'waiting'},since);
+  try{
+    const {id}=await call('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})});
+    if(mine===run)$('note').hidden=true;
+    for(;;){
+      const job=await call('/api/ask/'+id);
+      if(mine!==run)return;
+      if(job.stage==='error')throw Error(job.error);
+      if(job.stage==='done'){show(question,job.answer,job.sources,`Answered by ${job.model} in ${Math.round(job.seconds)} seconds`);break}
+      working(job,since);
+      await new Promise(r=>setTimeout(r,1000));
+    }
+  }catch(err){
+    if(mine!==run)return;
+    $('meter').hidden=true;$('meta').textContent='';
+    $('answer').textContent=err instanceof TypeError?'The app has stopped responding. Check that it is still running.':err.message;
+  }finally{if(mine===run)$('go').disabled=false}
+};
+
+call('/api/start').then(d=>{
+  const open=x=>{run++;$('go').disabled=false;$('q').value='';show(x.question,x.answer,x.sources,'Saved example, answered by Claude Haiku')};
+  $('try').append(...d.examples.map(x=>{const b=el('button',x.question);b.type='button';b.onclick=()=>open(x);return b}));
+  const note=d.problem||(d.indexed?'':'Your first question takes 10 to 40 minutes while it reads all the posts. After that it is quick. The examples work right away.');
+  $('note').textContent=note;$('note').hidden=!note||run>0;
+  if(!run&&!$('q').value)open(d.examples[0]);
+  const rows=[['Wrong posts','adversarial'],['No posts','closed_book'],['Basic search','strong'],['This search','hydeN']];
+  $('bars').append(...rows.map(([name,k])=>{
+    const v=Math.round(d.scores[k]*100),row=el('div',null,k==='hydeN'?'bar best':'bar'),box=el('div'),bar=el('i');
+    bar.style.width=v+'%';box.append(bar,el('span',v));row.append(el('span',name),box);return row}));
+  $('proof').hidden=false;
+}).catch(()=>{$('note').hidden=false;$('note').textContent='The page could not load its examples. Check that the app is still running.'});
+}
+</script>
+</body>
+</html>

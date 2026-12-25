@@ -22,7 +22,7 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from .index import EMB_TAG, ensure_embeddings, save_ids
-from .llm import CORRECTNESS_SCORE, citation_grounding, faithfulness, parse_judge
+from .llm import CORRECTNESS_SCORE, citation_grounding, faithfulness, load_env_file, parse_judge
 from .retrieval_eval import evaluate as retrieval_metrics
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -280,7 +280,7 @@ def _plot_phase7(df_ret, df_gen):
 
 def build_demo(write: bool = True) -> dict:
     """Freeze the 24 FiQA demo queries (question + per-condition answer + scores + context)
-    into ``results/phase7_demo.json`` so the Streamlit app runs on a clean checkout with no
+    into ``results/phase7_demo.json`` so the web app runs on a clean checkout with no
     embeddings, no LLM, no BEIR download — just the committed cache. This is what the UI
     screenshot is rendered from."""
     import datasets as _ds
@@ -293,7 +293,7 @@ def build_demo(write: bool = True) -> dict:
     docs = {str(r["_id"]): ((r["title"] + ". " + r["text"]).strip() if r["title"] else r["text"])
             for r in load_dataset("BeIR/fiqa", "corpus", split="corpus")}
 
-    def snip(d, w=70):
+    def snip(d, w=110):
         return " ".join(docs.get(d, "").split()[:w])
 
     qids, demo = [], {}
@@ -323,8 +323,9 @@ def main():
     import argparse
     ap = argparse.ArgumentParser(description="RAG eval suite")
     ap.add_argument("--phase7", action="store_true", help="run the end-to-end comparison")
-    ap.add_argument("--demo", action="store_true", help="freeze the Streamlit demo JSON")
+    ap.add_argument("--demo", action="store_true", help="freeze the web demo JSON")
     args = ap.parse_args()
+    load_env_file()
     if args.phase7:
         run_phase7(write=True)
     if args.demo:

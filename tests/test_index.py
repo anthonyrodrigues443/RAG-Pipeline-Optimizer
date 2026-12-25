@@ -59,3 +59,23 @@ def test_cache_for_a_different_corpus_is_rejected(tmp_path):
     index.ensure_embeddings(path, ["a"], "", encode=fake_encode([]))
     with pytest.raises(ValueError, match="Delete it to rebuild"):
         index.ensure_embeddings(path, ["a", "b"], "", encode=fake_encode([]))
+
+
+def test_changing_device_starts_the_build_again(tmp_path, monkeypatch):
+    calls = []
+
+    def build(device, encode):
+        monkeypatch.setattr(index, "pick_device", lambda: device)
+        monkeypatch.setattr(index, "_e5_encode_fn", lambda: encode)
+        return index.ensure_embeddings(str(tmp_path / "docs.npy"), ["a", "bb", "ccc"], "")
+
+    def dies_on_second(texts):
+        if calls:
+            raise KeyboardInterrupt
+        return fake_encode(calls)(texts)
+
+    with pytest.raises(KeyboardInterrupt):
+        build("mps", dies_on_second)
+    build("cpu", fake_encode(calls))
+    assert calls == [["a", "bb"], ["a", "bb"], ["ccc"]]
+    assert [p.name for p in tmp_path.iterdir()] == ["docs.npy"]

@@ -6,6 +6,7 @@ Work is saved in parts, so an interrupted build picks up where it stopped.
 """
 from __future__ import annotations
 
+import glob
 import hashlib
 import json
 import os
@@ -87,7 +88,8 @@ def ensure_embeddings(path: str, texts: List[str], prefix: str,
                              f"Delete it to rebuild.")
         return cached
 
-    digest = hashlib.md5("\0".join([E5_MODEL, prefix, *texts]).encode()).hexdigest()[:12]
+    device = "" if encode else pick_device()
+    digest = hashlib.md5("\0".join([E5_MODEL, device, prefix, *texts]).encode()).hexdigest()[:12]
     parts_dir = f"{path}.parts-{digest}"
     os.makedirs(parts_dir, exist_ok=True)
 
@@ -111,5 +113,6 @@ def ensure_embeddings(path: str, texts: List[str], prefix: str,
 
     vectors = np.concatenate(parts)
     _save_npy(path, vectors)
-    shutil.rmtree(parts_dir)
+    for finished in glob.glob(f"{glob.escape(path)}.parts-*"):
+        shutil.rmtree(finished)
     return vectors

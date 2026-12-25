@@ -80,6 +80,20 @@ def test_ollama_missing_model_names_the_fix(ollama):
         llm.generate("question")
 
 
+@pytest.mark.parametrize("host, url", [
+    ("0.0.0.0", "http://0.0.0.0:11434"),
+    ("0.0.0.0/", "http://0.0.0.0:11434"),
+    ("::1", "http://[::1]:11434"),
+    ("[::1]", "http://[::1]:11434"),
+    ("[::1]:9", "http://[::1]:9"),
+    ("localhost:9", "http://localhost:9"),
+    ("https://models.test/", "https://models.test"),
+])
+def test_ollama_host_gets_the_default_port(monkeypatch, host, url):
+    monkeypatch.setenv("OLLAMA_HOST", host)
+    assert llm._ollama_url() == url
+
+
 def test_empty_answer_is_an_error(ollama):
     ollama["reply"] = {"message": {"content": ""}}
     with pytest.raises(llm.LLMError, match="empty"):
@@ -90,3 +104,16 @@ def test_ollama_down_is_an_error(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "ollama")
     with pytest.raises(llm.LLMError, match="Is it running"):
         llm.generate("question")
+
+
+def test_env_file_fills_gaps_but_the_shell_wins(tmp_path, monkeypatch):
+    for name in ("ANTHROPIC_MODEL", "OLLAMA_MODEL"):
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("OLLAMA_MODEL", "from-shell")
+    env = tmp_path / ".env"
+    env.write_text("ANTHROPIC_MODEL=from-file\nOLLAMA_MODEL=from-file\n")
+    llm.load_env_file(str(env))
+    assert llm.resolve_model("anthropic") == "from-file"
+    assert llm.resolve_model("ollama") == "from-shell"
+    llm.load_env_file(str(tmp_path / "missing"))

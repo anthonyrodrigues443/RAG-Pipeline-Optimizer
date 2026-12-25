@@ -20,14 +20,14 @@ Every design choice here is a *finding*, not a default:
 The headline Phase-6 finding the pipeline is built to respect: retrieval gains *past
 "good enough" barely move the answer, but wrong retrieval actively poisons it*. So the
 contract here is retrieval **reliability**, not extra ranking precision — and the
-``ContextCondition`` enum exists so the UI can demonstrate poisoning live.
+``ContextCondition`` enum exists so ``src.predict`` can demonstrate poisoning live.
 """
 from __future__ import annotations
 
 import enum
 import os
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -35,11 +35,11 @@ from . import llm
 from .index import EMB_TAG, Progress, ensure_embeddings, load_encoder
 from .retrieval_eval import topk_search
 
-DEFAULT_HYDE_N = 4              # query + 4 hypotheticals → 5-vector mean (Phase-5 best)
+DEFAULT_HYDE_N = 4              # query + 4 hypotheticals → 5-vector mean (the published scores used 2)
 
 
 class ContextCondition(str, enum.Enum):
-    """The five retrieval conditions swept in Phase 6 — the UI's poisoning toggle."""
+    """The five retrieval conditions swept in Phase 6."""
     HYDE_N = "hydeN"            # optimal pipeline: HyDE×N top-5
     STRONG = "strong"          # naive E5 top-5 (the baseline the project optimised against)
     ORACLE = "oracle"          # gold passages — the unreachable ceiling
@@ -125,7 +125,7 @@ class RAGCorpus:
     retriever: E5Retriever
     domain: str = "the document collection"
 
-    def doc_text(self, doc_id: str, words: int = 110) -> str:
+    def doc_text(self, doc_id: str, words: Optional[int] = 110) -> str:
         return " ".join(self.docs.get(doc_id, "").split()[:words])
 
     def gold_doc_ids(self, qid: str) -> List[str]:
@@ -178,7 +178,7 @@ def _load_ids(meta_dir: Optional[str], fname: str) -> Optional[List[str]]:
 
 
 # ---------------------------------------------------------------------------
-# Prompts (shared by pipeline + Streamlit + frontier comparison)
+# Prompts (shared by pipeline + web app + frontier comparison)
 # ---------------------------------------------------------------------------
 
 def hyde_prompt(question: str, domain: str, n: int) -> str:
@@ -195,9 +195,9 @@ def parse_hypotheticals(raw: str, n: int) -> List[str]:
     if llm.is_error(raw):
         return []
     import re
-    parts = re.split(r"\n\s*\d+[\.\):]\s*", "\n" + raw.strip())
+    parts = re.split(r"\n[#\s]*\**\d{1,2}[.):](?!\d)\**\s*", "\n" + raw.strip())[1:]
     parts = [p.strip() for p in parts if p.strip()]
-    if len(parts) <= 1:  # model ignored numbering — fall back to paragraph split
+    if not parts:  # model ignored numbering — fall back to paragraph split
         parts = [p.strip() for p in raw.split("\n\n") if p.strip()]
     return parts[:n]
 
@@ -277,17 +277,23 @@ class RAGPipeline:
                 for i, d in enumerate(ids)]
 
     def answer(self, query: str, condition: ContextCondition = ContextCondition.HYDE_N,
-               is_qid: bool = False) -> RAGResult:
+               is_qid: bool = False,
+               on_stage: Optional[Callable[..., None]] = None) -> RAGResult:
         """End-to-end: retrieve under ``condition`` → assemble context → generate an answer.
 
         ``is_qid=True`` treats ``query`` as a corpus query-id (enables the oracle/adversarial
         conditions, which need the gold labels); ``False`` treats it as free text.
+        ``on_stage`` is called with ``"searching"``, then ``"writing", context``.
         """
         import time
         self._last_hyde = []
         t0 = time.time()
+        if on_stage:
+            on_stage("searching")
         ranked, ids = self._ranked_ids(query, condition, is_qid)
         context = self.build_context(ids)
+        if on_stage:
+            on_stage("writing", context)
         question = self.corpus.queries.get(query, query) if is_qid else query
         prompt = generation_prompt(question, self.corpus.domain, context)
         ans = llm.generate(prompt, self.gen_model)

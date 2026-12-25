@@ -19,6 +19,17 @@ def test_parse_hypotheticals_paragraph_fallback():
     assert parse_hypotheticals(raw, 4) == ["para one here", "para two here"]
 
 
+def test_parse_hypotheticals_drops_the_intro_line():
+    assert parse_hypotheticals("Here are 4 passages:\n\n1. a\n\n2. b\n\n3. c\n\n4. d", 4) == ["a", "b", "c", "d"]
+    assert parse_hypotheticals("# Passages\n\n**1.** a\n\n**2.** b", 4) == ["a", "b"]
+
+
+def test_parse_hypotheticals_keeps_numbers_inside_a_passage():
+    limits = "Limits:\n**2023:** $22,500\n2024: $23,000"
+    assert parse_hypotheticals(f"1. {limits}\n\n2. b", 4) == [limits, "b"]
+    assert parse_hypotheticals("First.\n\n15.3% goes to tax.", 4) == ["First.", "15.3% goes to tax."]
+
+
 def test_parse_hypotheticals_caps_at_n():
     raw = "1. a\n2. b\n3. c\n4. d\n5. e"
     assert len(parse_hypotheticals(raw, 3)) == 3

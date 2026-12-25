@@ -15,6 +15,7 @@ import argparse
 import os
 
 from . import llm
+from .index import EMB_TAG
 from .pipeline import ContextCondition, RAGPipeline, load_corpus
 
 EMB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -37,11 +38,13 @@ def main():
     if not args.query and not args.qid:
         ap.error("provide a free-text query or --qid")
 
+    llm.load_env_file()
     try:
-        provider = llm.resolve_provider()
+        model = llm.resolve_model(llm.resolve_provider(), args.model)
+        if not os.path.exists(os.path.join(EMB_DIR, f"{EMB_TAG}__{args.corpus}_docs.npy")):
+            llm.check(args.model)
     except llm.LLMError as e:
         raise SystemExit(str(e))
-    model = llm.resolve_model(provider, args.model)
 
     print(f"loading {args.corpus} (the first run downloads it and builds the search index)...", flush=True)
     corpus = load_corpus(args.corpus, EMB_DIR, META_DIR, domain="personal finance and investing",

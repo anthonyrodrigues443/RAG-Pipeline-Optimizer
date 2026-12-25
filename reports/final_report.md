@@ -70,11 +70,12 @@ notebook or a deterministic eval script.
 
 ### Phase 4 — Re-ranking, the lever that made retrieval worse (2026-06-04)
 *Q: does a cross-encoder re-ranker improve a strong E5 first stage?*
-- Tested 4 re-rankers on 3 corpora. **Every one hurt on all three**, the 278M model was the worst,
+- Tested 4 re-rankers on 3 corpora. **10 of 12 runs were worse and the other two tied**, the 278M model was the worst,
   and deeper re-ranking was monotonically worse.
 - Re-rankers are **equalisers** — they lift BM25 (+0.10) and drag E5 (−0.01) onto their own ~0.35
   band — so they help only a *weak* first stage.
-- Only GPT-5.x re-ranking beat E5, at ~50,000× the cost of a 22M cross-encoder.
+- On 30 FiQA questions that already had a right post in the top 10, GPT-5.x beat E5 by the most (0.720 vs 0.651),
+  at ~50,000× the cost of a 22M cross-encoder that got 0.681.
 - **Finding:** don't add a re-ranker to a strong dense retriever. The single most-recommended RAG
   "quality lever" made quality worse here.
 
@@ -105,7 +106,7 @@ notebook or a deterministic eval script.
 ### Phase 7 — End-to-end pipeline, production & UI (2026-06-07)
 *Q: does the optimal pipeline beat naive RAG end to end, and can it be productionised?*
 - Froze Phases 1-6 into importable code (`src/pipeline.py`, `predict.py`, `evaluate.py`, `llm.py`),
-  45 offline tests, and a Streamlit demo.
+  77 offline tests, and a web demo.
 - **Retrieval:** HyDE×N beats naive E5 on all 3 corpora (+0.116/+0.031/+0.040 nDCG@10).
 - **Generation:** optimal HyDE×N (0.604) **ties the gold oracle** and beats naive E5 (0.542). A
   cheap generator on a reliable retriever is as good as perfect retrieval.
@@ -124,7 +125,7 @@ notebook or a deterministic eval script.
 | Embedding | many options | **E5-base-v2** | +12% nDCG@10 over MiniLM, ~3× any chunking gain |
 | Hybrid BM25+dense | "always fuse" | **Skip** unless both are strong | RRF polluted top ranks; helped only deep recall |
 | Index | "use HNSW/IVF" | **Exact Flat <40k**, HNSW above | ANN loses nDCG below the crossover; IVF dominated |
-| Re-ranker | "the #1 quality lever" | **None** | Every cross-encoder hurt a strong E5 stage |
+| Re-ranker | "the #1 quality lever" | **None** | No cross-encoder gave a strong E5 stage a meaningful gain |
 | Query transform | "add HyDE" | **HyDE×N** (avg), else free PRF | Single-HyDE flips sign by domain; only the average generalised |
 | Generation | "use the best model" | **Cheap + cite**, escalate hard tail | Frontier wins hard tail only, at 15-83× cost |
 | Where to spend | "improve ranking" | **Retrieval reliability** | Wrong retrieval poisons the answer below closed-book |
@@ -147,7 +148,7 @@ notebook or a deterministic eval script.
 - All encoding on CPU (Apple-Silicon MPS/faiss instability); corpora ≤57k vectors.
 
 ## Artifacts
-- Code: `src/` (pipeline, predict, evaluate, llm, retrieval_eval, chunking), `app.py`, `tests/` (45 passing)
+- Code: `src/` (pipeline, predict, evaluate, llm, retrieval_eval, chunking), `app.py`, `web/`, `tests/`
 - Research: `notebooks/phase1…phase6` (executed) · per-phase `reports/dayN_phaseN_report.md`
 - Results: `results/metrics.json`, per-phase CSVs/plots, `results/EXPERIMENT_LOG.md`, `results/ui_screenshot.png`
 - Model card: `models/model_card.md`

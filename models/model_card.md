@@ -86,7 +86,7 @@ startup — expect 5-10× speedup via the direct API.
 
 ```bash
 pip install -r requirements.txt
-pytest -q                              # 57 offline tests
+pytest -q                              # 77 offline tests
 python -m src.evaluate --phase7        # deterministic end-to-end table + plot
 python -m src.predict "How is freelance income taxed for a sole proprietor?"
 ```
