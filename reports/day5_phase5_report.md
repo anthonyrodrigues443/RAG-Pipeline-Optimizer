@@ -1,4 +1,8 @@
 # Phase 5: Query Transformation Techniques — RAG Pipeline Optimizer
+
+> **Corrected in Phase 5b (2026-12-27).** "The only transform that helps on all three corpora" comes from 40 sampled questions per corpus. On all 648
+> FiQA questions, with 4 hypotheticals, the equal average is a loss. See [Phase 5b in the README](../README.md#phase-5b).
+
 **Date:** 2026-06-05
 **Session:** 5 of 7
 

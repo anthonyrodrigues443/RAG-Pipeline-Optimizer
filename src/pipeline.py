@@ -11,9 +11,9 @@ Every design choice here is a *finding*, not a default:
   so we default to Flat and document the HNSW switch.
 * **Re-ranker:** **none.** Phase 4 — no cross-encoder tested gave a real gain over E5;
   Phase 6 — it stays redundant even on HyDE×N's higher-recall candidates.
-* **Query transform:** **HyDE×N** (average the query vector with N hypothetical-answer vectors)
-  when an LLM budget exists. Phase 5 — the only transform that helped on all three corpora;
-  single-HyDE and step-back flipped sign by domain.
+* **Query transform:** **HyDE×N**, with the question at 70% of the search vector and the N
+  hypothetical answers sharing the rest. Phase 5b, on the full test sets: an equal average made
+  FiQA worse than the plain question, and 70% beat the plain question on all three corpora.
 * **Generator:** a cheap model (Haiku) with **citation enforcement** for the easy/mid majority;
   Phase 6 — frontier generators only win the hard tail, at 15-83x the cost.
 
@@ -35,7 +35,8 @@ from . import llm
 from .index import EMB_TAG, Progress, ensure_embeddings, load_encoder
 from .retrieval_eval import topk_search
 
-DEFAULT_HYDE_N = 4              # query + 4 hypotheticals → 5-vector mean (the published scores used 2)
+DEFAULT_HYDE_N = 4              # hypotheticals per question (phases 5-7 used 2)
+HYDE_QUESTION_WEIGHT = 0.7      # the question's share of the search vector, chosen on FiQA validation
 
 
 class ContextCondition(str, enum.Enum):
@@ -50,6 +51,15 @@ class ContextCondition(str, enum.Enum):
 # ---------------------------------------------------------------------------
 # Retriever
 # ---------------------------------------------------------------------------
+
+def mix_vectors(question: np.ndarray, hypotheticals: np.ndarray,
+                weight: float = HYDE_QUESTION_WEIGHT) -> np.ndarray:
+    """One unit-length search vector: ``weight`` for the question, the rest shared by the hypotheticals."""
+    v = question
+    if len(hypotheticals):
+        v = weight * question + (1 - weight) * hypotheticals.mean(axis=0)
+    return (v / (np.linalg.norm(v) + 1e-12)).astype("float32")
+
 
 class E5Retriever:
     """Dense exact-search retriever over pre-encoded, L2-normalised E5 document vectors.
@@ -95,21 +105,15 @@ class E5Retriever:
 
     # -- HyDE×N -------------------------------------------------------------
     def hyde_vectors(self, question: str, hypotheticals: List[str]) -> np.ndarray:
-        """Mean of the query vector and each hypothetical-passage vector, renormalised.
+        """The question mixed with its hypothetical answers, in embedding space.
 
-        This *is* the original HyDE recipe (Gao et al. 2022) extended to N hypotheticals:
-        averaging in embedding space, not concatenating text. Phase-5 ablation confirmed the
-        averaged form is what generalised; single-HyDE was a coin-flip by domain.
+        The original HyDE recipe (Gao et al. 2022) averages every vector equally, which leaves
+        the question only 1/(N+1) of the vote. Phase 5b measured that on the full test sets and
+        moved the question to ``HYDE_QUESTION_WEIGHT``.
         """
-        qv = self.encode_query([question])
-        if hypotheticals:
-            hv = self.encode_passage(hypotheticals)
-            stack = np.vstack([qv, hv])
-        else:
-            stack = qv
-        mv = stack.mean(axis=0)
-        mv /= (np.linalg.norm(mv) + 1e-12)
-        return mv.astype("float32")
+        qv = self.encode_query([question])[0]
+        hv = self.encode_passage(hypotheticals) if hypotheticals else np.empty((0, qv.shape[0]))
+        return mix_vectors(qv, hv)
 
 
 # ---------------------------------------------------------------------------
