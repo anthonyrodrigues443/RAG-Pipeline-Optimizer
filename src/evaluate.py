@@ -12,6 +12,9 @@ Two layers:
 The retrieval axis is recomputed from the E5 vectors (built on first run); the
 generation axis is replayed from the Phase-6 judge cache. The two are stitched into one
 story: *what does the whole pipeline buy you over naive top-k retrieval + generate?*
+
+This replays the Phase 5 to 7 recipe (2 hypotheticals averaged equally with the question, 40 sampled
+questions per corpus). The app now weights the question as measured in ``src/hyde_weight.py``.
 """
 from __future__ import annotations
 

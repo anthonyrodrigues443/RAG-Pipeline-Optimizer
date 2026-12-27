@@ -1,4 +1,8 @@
 # Phase 6: Generation & Faithfulness — does any of the retrieval work change the answer?
+
+> **Corrected in Phase 5b (2026-12-27).** The HyDE×N precision and recall gains here come from 40 sampled questions per corpus and do not hold on all
+> 648 FiQA questions. See [Phase 5b in the README](../README.md#phase-5b).
+
 **Date:** 2026-06-06
 **Session:** 6 of 7
 

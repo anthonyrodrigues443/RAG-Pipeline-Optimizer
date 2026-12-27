@@ -65,15 +65,15 @@ def test_search_vec_ranks_by_cosine():
     assert out[0][1] >= out[1][1]
 
 
-def test_hyde_vectors_average_is_normalised(monkeypatch):
-    emb = np.eye(3, dtype="float32")
-    r = E5Retriever(emb, ["a", "b", "c"])
+def test_hyde_vectors_keeps_most_of_the_vote_for_the_question(monkeypatch):
+    r = E5Retriever(np.eye(3, dtype="float32"), ["a", "b", "c"])
     monkeypatch.setattr(r, "encode_query", lambda t: np.array([[1.0, 0.0, 0.0]], dtype="float32"))
-    monkeypatch.setattr(r, "encode_passage", lambda t: np.array([[0.0, 1.0, 0.0]], dtype="float32"))
-    v = r.hyde_vectors("q", ["hyp1"])
-    assert abs(np.linalg.norm(v) - 1.0) < 1e-6
-    # mean of (1,0,0) and (0,1,0) normalised -> (0.707, 0.707, 0)
-    assert abs(v[0] - v[1]) < 1e-6 and v[2] == 0.0
+    monkeypatch.setattr(r, "encode_passage", lambda t: np.array([[0.0, 1.0, 0.0]] * len(t), dtype="float32"))
+    one = r.hyde_vectors("q", ["hyp1"])
+    assert abs(np.linalg.norm(one) - 1.0) < 1e-6
+    assert abs(one[0] / one[1] - 0.7 / 0.3) < 1e-4 and one[2] == 0.0
+    assert np.allclose(one, r.hyde_vectors("q", ["hyp1", "hyp2", "hyp3", "hyp4"]))
+    assert np.allclose(r.hyde_vectors("q", []), [1.0, 0.0, 0.0])
 
 
 def test_retriever_asserts_shape_mismatch():

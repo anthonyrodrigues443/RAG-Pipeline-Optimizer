@@ -128,3 +128,18 @@ Primary metric **nDCG@10** throughout (BEIR standard). Retriever backbone after 
 
 ### FINAL production recommendation (all 7 phases)
 **E5-base-v2, whole-doc, exact (Flat) search below ~40k vectors / HNSW ef=128 above; skip the cross-encoder re-ranker entirely (redundant even on HyDE×N's better candidates); apply HyDE×N when an LLM-budget exists (especially on abstract-like corpora), else free PRF for a recall bump; generate with a cheap model (Haiku) + citation enforcement for the easy/mid majority and reserve a frontier generator for the hard tail.** End-to-end (Phase 7), this pipeline ties the unreachable gold-oracle on answer correctness (0.604) while beating naive RAG (0.542). Retrieval gains past "good enough" barely move the answer, but a *wrong* retrieval actively poisons it (correctness below closed-book at 0.83 faithfulness) — so spend the budget on retrieval **reliability**, not extra ranking precision. Production code: `src/pipeline.py` · `src/predict.py` · `src/evaluate.py`; demo: `app.py`. **Project complete (7/7).**
+
+---
+
+## Phase 5b: the question's share of the HyDE vector (2026-12-27)
+
+*(Full BEIR test sets, 4 hypotheticals per question from `claude-haiku-5-5`, `python -m src.hyde_weight`. The weight was picked on FiQA's 500 validation questions.)*
+
+| nDCG@10 | Questions | Question only | Equal average | Question at 70% |
+|---|--:|--:|--:|--:|
+| FiQA | 648 | 0.399 | 0.368 | **0.433** |
+| FiQA, second set of hypotheticals | 648 | 0.399 | 0.356 | **0.434** |
+| SciFact | 296 | 0.726 | **0.773** | 0.762 |
+| NFCorpus | 322 | 0.353 | **0.377** | 0.370 |
+
+**Findings:** (1) The Phase 5 result that an equal average helps on all three corpora does not hold for FiQA on the full test set. (2) With the question at 70%, HyDE×4 beats the plain question on all three. On SciFact and NFCorpus the equal average scores slightly higher; the app uses 70% because it searches FiQA. (3) The best Phase 4 re-ranker still hurts the new search on FiQA (0.433 to 0.393). (4) The recommendation above stands, with HyDE×N weighted 70/30 instead of averaged equally. The 0.604 answer score was measured with the old search and has not been re-run.

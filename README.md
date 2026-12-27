@@ -12,7 +12,8 @@ Most RAG advice is folk remedies. This project isolates each lever (chunking, em
 | Dense MiniLM-L6 | SciFact nDCG@10 | 0.648 |
 | E5-base-v2, whole docs | SciFact nDCG@10 | **0.727** |
 | E5 + best cross-encoder re-ranker (MiniLM-L12) | SciFact nDCG@10 | 0.694 |
-| Final pipeline: E5 + HyDE×N, no re-ranker, Haiku + citation enforcement | FiQA answer correctness | **0.604** (ties the 0.604 gold-oracle ceiling) |
+| **The app's search: E5 + HyDE×4, question at 70%, no re-ranker** | FiQA nDCG@10, all 648 questions | **0.433** (E5 alone 0.399, BM25 0.239) |
+| E5 + HyDE×2 at equal weight, no re-ranker, Haiku + citation enforcement | FiQA answer correctness, 24 questions | **0.604** (ties the 0.604 gold-oracle ceiling) |
 | Adversarial (plausible-but-wrong) context | FiQA answer correctness | 0.250, below 0.396 closed-book |
 
 Run it:
@@ -22,7 +23,8 @@ git clone https://github.com/anthonyrodrigues443/RAG-Pipeline-Optimizer.git && c
 pip install -r requirements.txt
 pytest -q                                                # offline test suite: no data, models, or network
 python -m src.predict "How is freelance income taxed?"   # end-to-end cited answer (first run builds the index)
-python -m src.evaluate --phase7                          # reproduce the end-to-end comparison table
+python -m src.evaluate --phase7                          # replay the Phase 7 comparison (2 hypotheticals, equal average)
+python -m src.hyde_weight                                # reproduce the full-test-set HyDE table (Phase 5b)
 python app.py                                            # web demo at http://localhost:8502
 ```
 
@@ -50,7 +52,8 @@ I kept reading contradictory RAG advice: chunk at 512 tokens, always add a re-ra
 
 ## The full research log
 
-This is the project's research log, built one phase at a time (Mon–Sun) and now **complete (7/7 phases)**. Every number below is produced by an executed notebook or a deterministic eval script, not asserted.
+This is the project's research log, built one phase at a time (Mon–Sun), with Phase 5b added in December 2026 to re-test
+one of its claims on the full test sets. Every number below is produced by an executed notebook or a deterministic eval script, not asserted.
 
 ---
 
@@ -61,33 +64,42 @@ Every box below is a *finding*, not a default. The arrows are the data path; the
 ```mermaid
 flowchart LR
     Q[User query] --> B{LLM budget?}
-    B -- yes --> HY["HyDE×N<br/>gen N hypotheticals → embed →<br/>average with query vector"]
+    B -- yes --> HY["HyDE×4<br/>LLM writes 4 hypothetical answers<br/>search vector = 70% question, 30% answers"]
     B -- no --> QE["E5 query embed<br/>(free PRF for a recall bump)"]
     DOCS[("BEIR corpus<br/>E5-base-v2, whole-doc<br/>(no chunking)")] --> R
-    HY --> R["Exact cosine top-k<br/>NumPy matmul · Flat &lt;40k vectors / HNSW above"]
+    HY --> R["Exact cosine top-k<br/>NumPy matmul over every post"]
     QE --> R
     R --> X["❌ no re-ranker<br/>no cross-encoder tested gave a real gain"]
     X --> C["top-5 context"]
     C --> G["Haiku generator<br/>cite ONLY the passages"]
     G --> A["Grounded, cited answer"]
-    G -. hard tail only .-> F["escalate to Opus / GPT<br/>(+50% correctness, 15-83× cost)"]
 ```
 
+`app.py` runs the HyDE path. The free PRF branch, HNSW for larger corpora and a frontier model for hard questions were
+only measured.
+
 > **Recommendation:** E5-base-v2 over **whole documents**; **exact** NumPy top-k (Flat below ~40k vectors, HNSW
-> `ef=128` above); **skip the cross-encoder re-ranker entirely**; apply **HyDE×N** when an LLM budget exists (free
-> PRF otherwise); generate with a **cheap model + citation enforcement** for the easy/mid majority and reserve a
+> `ef=128` above); **skip the cross-encoder re-ranker entirely**; apply **HyDE×N with the question at 70% of the
+> vector** when an LLM budget exists (free PRF otherwise); generate with a **cheap model + citation enforcement** for the easy/mid majority and reserve a
 > frontier generator for the hard tail. **Spend the budget on retrieval *reliability*, not extra ranking precision** —
 > gains past "good enough" barely move the answer, but a *wrong* retrieval actively poisons it.
 
 #### End-to-end: the optimal pipeline vs naive RAG
 
-**Retrieval** (nDCG@10, n=40 sampled queries per corpus — HyDE×N wins on all three):
+**Retrieval** (nDCG@10 on the full test sets, 4 hypotheticals per question, from [Phase 5b](#phase-5b)):
 
-| Corpus | Naive (E5 top-k) | Optimal (HyDE×N) | Δ |
-|--------|-----------------:|-----------------:|--:|
-| SciFact  | 0.4279 | **0.5436** | **+0.116** |
-| NFCorpus | 0.3624 | **0.3929** | +0.031 |
-| FiQA     | 0.3377 | **0.3779** | +0.040 |
+| Corpus | Questions | E5, question only | HyDE×4, equal average | HyDE×4, question at 70% |
+|--------|----------:|------------------:|----------------------:|------------------------:|
+| FiQA     | 648 | 0.399 | 0.368 | **0.433** |
+| SciFact  | 296 | 0.726 | **0.773** | 0.762 |
+| NFCorpus | 322 | 0.353 | **0.377** | 0.370 |
+
+On SciFact and NFCorpus the equal average scores slightly higher. The app uses 70% because it searches FiQA, and 70%
+beats the plain question on all three.
+
+An earlier version of this page reported an equal average as a win on all three (+0.116, +0.031, +0.040). That was
+measured with 2 hypotheticals on 40 sampled questions per corpus. Averaged over all 648 FiQA questions, with the app's
+4, it is a loss.
 
 **Generation** (FiQA, n=24, Haiku generator + fixed Haiku judge — same cheap model. Closed-book answers
 from memory; every other row may use only its context). Faithfulness is averaged over the answers that
@@ -96,12 +108,15 @@ made at least one checkable claim, not all 24: adversarial 13, naive 20, optimal
 | Context condition | Answer correctness | Faithfulness | Citation grounding |
 |-------------------|-------------------:|-------------:|-------------------:|
 | Oracle (gold ceiling) | 0.604 | 0.94 | 1.00 |
-| **Optimal (HyDE×N top-5)** | **0.604** | 0.99 | 1.00 |
+| **HyDE×2, equal average, top-5** | **0.604** | 0.99 | 1.00 |
 | Naive (E5 top-5) | 0.542 | 0.97 | 1.00 |
 | Closed-book (no retrieval) | 0.396 | 0.00 | — |
 | **Adversarial (plausible-wrong)** | **0.250** | 0.83 | 1.00 |
 
-**The headline:** a cheap Haiku generator on the optimal retriever **ties the unreachable gold oracle (0.604)** and
+These answers were scored with the June search (2 hypotheticals, equal average). They have not been re-scored with the
+70% search.
+
+**The headline:** a cheap Haiku generator on the June search **ties the unreachable gold oracle (0.604)** and
 beats naive E5 (+0.063). But feed it plausible-but-wrong passages and correctness collapses to **0.250 — *below*
 closed-book (0.396)** — while the model stays **0.83 "faithful"** to the garbage. Told to use only those
 passages, it mostly says the answer is not there (14 of 24 questions), so it scores below answering from memory.
@@ -126,12 +141,13 @@ questions scored under four context conditions. Wrong posts (25) lands below no 
 | 2 | **Embedding** | **E5-base-v2** — the dominant lever | MiniLM→E5 = +12.2%/+10.7% nDCG@10, ~3× any chunking gain; hybrid BM25+dense RRF *hurt* |
 | 3 | **Index** | Exact Flat below ~40k vectors; HNSW above | IVF is Pareto-dominated at every N; ANN *loses* nDCG to save sub-ms below the crossover |
 | 4 | **Re-ranker** | **None** | No cross-encoder gave a meaningful gain over a strong E5 stage, and most hurt it; the 278M model was worse than the 22M one |
-| 5 | **Query transform** | **HyDE×N** (avg of N hypotheticals) | Only transform positive on all 3 corpora; single-HyDE flipped sign by domain (+0.12 / −0.075) |
+| 5 | **Query transform** | **HyDE×N** | Best of five transforms on 40 sampled questions per corpus; single-HyDE flipped sign by domain (+0.12 / −0.075). Re-tested in Phase 5b |
+| 5b | **HyDE weight** | Question at 70%, hypotheticals share 30% | On the full test sets an equal average costs FiQA 0.031 nDCG@10; at 70% HyDE×4 beats the plain question on all 3 corpora (+0.034 / +0.036 / +0.016) |
 | 6 | **Generation** | Cheap model + citation enforcement; frontier only on the hard tail | Retrieval past "good enough" barely moves the answer; wrong retrieval poisons it below closed-book |
-| 7 | **End-to-end** | Optimal pipeline ties the gold oracle; spend budget on retrieval *reliability* | HyDE×N correctness 0.604 = oracle; live pipeline ships a cited answer (grounding 1.00) |
+| 7 | **End-to-end** | Optimal pipeline ties the gold oracle; spend budget on retrieval *reliability* | HyDE×2 correctness 0.604 = oracle; live pipeline ships a cited answer (grounding 1.00) |
 
 📦 Production code: [`src/pipeline.py`](src/pipeline.py) · [`src/predict.py`](src/predict.py) ·
-[`src/evaluate.py`](src/evaluate.py) · [`src/llm.py`](src/llm.py) — 77 offline tests.
+[`src/evaluate.py`](src/evaluate.py) · [`src/hyde_weight.py`](src/hyde_weight.py) · [`src/llm.py`](src/llm.py) — 82 offline tests.
 
 ---
 
@@ -282,12 +298,16 @@ vs whole-document?
 
 #### Phase 5: Query Transformation — the only safe LLM trick is HyDE×N — 2026-06-05
 
+> **Corrected in [Phase 5b](#phase-5b), December 2026.** The HyDE×N gain below comes from 40 sampled questions per
+> corpus, a third of them picked because E5 had failed them. On all 648 FiQA questions, an equal average with the app's
+> 4 hypotheticals scores below the plain question.
+
 <table>
 <tr>
 <td valign="top" width="38%">
 
 **What was tested:** Does expensive LLM query expansion (HyDE, multi-query, step-back) beat a free, no-LLM embedding-space PRF on a *strong* E5 retriever? Five transforms scored on a hard-query stratified sample across SciFact/NFCorpus/FiQA, plus a full-set PRF sweep and a Haiku-vs-Opus HyDE generator ablation. Headline: **HyDE×N is the only transform positive on all three corpora** (+0.116 / +0.031 / +0.040 ΔnDCG@10).<br><br>
-**What worked best:** HyDE×N (mean of 2 hypothetical passages + the original query; the shipped demo defaults to 4, every score on this page was measured at 2) — folding the real query back in converts single-HyDE's volatility into a consistent win, turning FiQA's −0.075 loss into a +0.040 gain.
+**What worked best:** HyDE×N (mean of 2 hypothetical passages + the original query; the app uses 4; the Phase 5 to 7 scores were measured at 2) — folding the real query back in converts single-HyDE's volatility into a consistent win, turning FiQA's −0.075 loss into a +0.040 gain.
 
 </td>
 <td align="center" width="24%">
@@ -339,6 +359,9 @@ vs whole-document?
 
 #### Phase 7: End-to-End Optimal Pipeline + Production + UI — 2026-06-07
 
+> **Corrected in [Phase 5b](#phase-5b), December 2026.** The retrieval gains below are from the same 40-question samples.
+> The pipeline now gives the question 70% of the search vector.
+
 <table>
 <tr>
 <td valign="top" width="38%">
@@ -365,6 +388,44 @@ vs whole-document?
 
 ---
 
+<a id="phase-5b"></a>
+#### Phase 5b: HyDE re-tested on the full test sets (2026-12-27)
+
+Phase 5 averaged the question with its hypothetical answers and called it a win on all three corpora, from 40 sampled
+questions each. This phase re-ran it on the full test sets, with the 4 hypotheticals the app really uses
+(`claude-haiku-5-5`, the app's own prompt).
+
+**The equal average hurts the corpus the app runs on.** With 4 hypotheticals the question is only a fifth of the search
+vector, so four guesses outvote it. FiQA drops from 0.399 to 0.368 (95% range of the change: -0.052 to -0.009).
+
+**Giving the question 70% fixes it.** FiQA's 500 validation questions, which share none with the test questions,
+score best at 70%. On the 648 test questions the curve is almost flat from 65% to 80% (0.431 to 0.433).
+
+| nDCG@10 | Questions | Question only | Equal average | Question at 70% | Gain over question only (95% range) |
+|---------|----------:|--------------:|--------------:|----------------:|:------------------------------------|
+| FiQA validation | 500 | 0.425 | 0.380 | **0.469** | used to pick the weight |
+| **FiQA** | 648 | 0.399 | 0.368 | **0.433** | +0.034 (+0.023 to +0.045) |
+| FiQA, second set of hypotheticals | 648 | 0.399 | 0.356 | **0.434** | +0.035 (+0.024 to +0.047) |
+| SciFact | 296 | 0.726 | **0.773** | 0.762 | +0.036 (+0.020 to +0.053) |
+| NFCorpus | 322 | 0.353 | **0.377** | 0.370 | +0.016 (+0.009 to +0.024) |
+
+<img src="results/phase5b_hyde_weight.png" width="560">
+
+In plain terms, a relevant FiQA post reaches the top 5 for 65 of 100 questions, against 60 for the question alone, 56
+for the equal average and 40 for keyword search. That keyword search is BM25 with stemming and a stop list (0.239
+nDCG@10, close to the published 0.236), which is stronger than the plain BM25 used in Phases 1 to 4 (0.218).
+
+**The re-ranker still does not pay.** The best of the four from Phase 4 (MiniLM-L12) takes the new search from 0.433
+down to 0.393 on FiQA (95% range of the change: -0.060 to -0.020). `python -m src.hyde_weight --rerank` repeats it.
+
+**What this does not show:** whether the written answers improve, or how hypotheticals from another model behave. On
+SciFact and NFCorpus the equal average scored slightly higher than 70%, but both ranges include zero (-0.028 to +0.006
+and -0.018 to +0.004). The model declined to write hypotheticals for 4 SciFact questions and 1 NFCorpus question, so
+those are left out. For 4 more SciFact questions and 1 FiQA question it wrote a refusal as text. Those stay in, because
+the app would search with that text too.
+
+---
+
 ### Roadmap
 | Phase | Focus | Status |
 |------:|-------|--------|
@@ -375,6 +436,7 @@ vs whole-document?
 | 5 | Query techniques (HyDE, multi-query, step-back) + **LLM head-to-head** | ✅ |
 | 6 | Generation faithfulness (RAGAS) + backward-link rerank + **frontier generators** | ✅ |
 | 7 | End-to-end optimal pipeline + web demo + tests | ✅ |
+| 5b | HyDE weight re-tested on the full test sets; app switched to 70% question | ✅ |
 
 ### Datasets
 Three **BEIR** tasks, loaded at runtime from the HF Hub (nothing committed): **SciFact** (clean, sparse-binary —
@@ -405,6 +467,7 @@ src/
   pipeline.py        the optimal RAG pipeline (E5 whole-doc + HyDE×N + no rerank + cited gen)
   predict.py         single-query inference CLI
   evaluate.py        eval suite + the Phase-7 end-to-end comparison (--phase7)
+  hyde_weight.py     Phase 5b: the question's share of the search vector
   index.py           builds the E5 search index on first use
   llm.py             Anthropic API / Ollama generator + RAGAS judge/citation parsers
   retrieval_eval.py  TREC/BEIR metrics (validated vs published BM25) + exact top-k
@@ -412,7 +475,7 @@ src/
 app.py             web demo server
 web/               the demo page
 notebooks/         the research, phase by phase (executed, with outputs)
-tests/             77 offline pytest tests (no data/models/network)
+tests/             82 offline pytest tests (no data/models/network)
 results/           metrics.json, per-phase CSVs, plots, UI screenshot, demo JSON
 reports/           detailed per-phase research reports + final_report.md
 models/            model_card.md (the pipeline has no trained weights — it's a recipe)

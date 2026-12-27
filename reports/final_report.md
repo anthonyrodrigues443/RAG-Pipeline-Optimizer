@@ -1,4 +1,8 @@
 # RAG Pipeline Optimizer — Final Report
+
+> **Corrected in Phase 5b (2026-12-27).** The HyDE×N retrieval gains here come from 40 sampled questions per corpus. On all 648 FiQA questions an equal
+> average with 4 hypotheticals scores below the plain question, so the pipeline now gives the question 70% of the search vector. See [Phase 5b in the README](../README.md#phase-5b).
+
 **A measurement-first study of what actually moves RAG quality.**
 Project window: 2026-06-01 → 2026-06-07 (7 phases, Mon–Sun). Author: Anthony Rodrigues.
 

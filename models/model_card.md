@@ -34,9 +34,10 @@ Hugging Face / Google Model Card format.
 2. **Index — exact cosine top-k via one NumPy matmul.** Phase 3: below ~40k vectors an ANN
    index (IVF/HNSW) *loses* nDCG to save sub-millisecond latency. Switch to HNSW `ef=128` only
    above the crossover.
-3. **Query transform — HyDE×N (when an LLM budget exists).** Phase 5: average the query vector
-   with N hypothetical-answer vectors. The only transform that helped on all three corpora;
-   single-HyDE and step-back flipped sign by domain. Free **PRF** is the budget-free fallback.
+3. **Query transform — HyDE×4 (when an LLM budget exists).** The question keeps 70% of the search
+   vector and 4 hypothetical answers share the rest. Phase 5b: on the full test sets this beats the
+   plain question on all three corpora, while an equal average is a loss on FiQA. Free **PRF** is
+   the budget-free fallback.
 4. **Re-ranker — none.** Phase 4: no cross-encoder tested gave a meaningful gain over a strong E5 first stage,
    and Phase 6 showed it stays redundant even on HyDE×N's higher-recall candidates.
 5. **Generator — Claude Haiku with citation enforcement.** Phase 6: a cheap generator on good
@@ -45,23 +46,26 @@ Hugging Face / Google Model Card format.
 
 ## Evaluation
 
-**Retrieval** — nDCG@10, n=40 sampled queries/corpus (`results/phase7_retrieval.csv`):
+**Retrieval** (nDCG@10 on the full test sets, `results/phase5b_hyde_weight.csv`):
 
-| Corpus | Naive E5 | Optimal (HyDE×N) | Δ |
-|--------|---------:|-----------------:|--:|
-| SciFact | 0.428 | 0.544 | +0.116 |
-| NFCorpus | 0.362 | 0.393 | +0.031 |
-| FiQA | 0.338 | 0.378 | +0.040 |
+| Corpus | Questions | E5, question only | HyDE×4, equal average | HyDE×4, question at 70% |
+|--------|----------:|------------------:|----------------------:|------------------------:|
+| FiQA | 648 | 0.399 | 0.368 | **0.433** |
+| SciFact | 296 | 0.726 | **0.773** | 0.762 |
+| NFCorpus | 322 | 0.353 | **0.377** | 0.370 |
 
 **Generation** — FiQA, n=24, Haiku generator + fixed Haiku judge (`results/phase7_end_to_end.csv`):
 
 | Context | Correctness | Faithfulness | Citation |
 |---------|------------:|-------------:|---------:|
 | Oracle (gold) | 0.604 | 0.94 | 1.00 |
-| **Optimal (HyDE×N)** | **0.604** | 0.99 | 1.00 |
+| **HyDE×2, equal average** | **0.604** | 0.99 | 1.00 |
 | Naive (E5) | 0.542 | 0.97 | 1.00 |
 | Closed-book | 0.396 | 0.00 | — |
 | Adversarial | 0.250 | 0.83 | 1.00 |
+
+These answers were scored with the June search (2 hypotheticals, equal average) and have not been re-scored with the
+70% search.
 
 **Latency (live, CPU):** ~37 s/query for the HyDE×N path (2 sequential Claude CLI calls + E5
 encode), measured with the earlier CLI-based generator. The live pipeline now calls the Anthropic API
@@ -86,7 +90,8 @@ startup — expect 5-10× speedup via the direct API.
 
 ```bash
 pip install -r requirements.txt
-pytest -q                              # 77 offline tests
-python -m src.evaluate --phase7        # deterministic end-to-end table + plot
+pytest -q                              # 82 offline tests
+python -m src.hyde_weight              # the retrieval table above
+python -m src.evaluate --phase7        # the generation table + the older equal-average comparison
 python -m src.predict "How is freelance income taxed for a sole proprietor?"
 ```

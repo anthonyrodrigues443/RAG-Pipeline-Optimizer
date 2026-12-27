@@ -1,0 +1,86 @@
+dataset,question_weight,ndcg10
+FiQA validation (picks the weight),0.2,0.37966
+FiQA validation (picks the weight),0.25,0.39749
+FiQA validation (picks the weight),0.3,0.41342
+FiQA validation (picks the weight),0.35,0.42756
+FiQA validation (picks the weight),0.4,0.43741
+FiQA validation (picks the weight),0.45,0.44886
+FiQA validation (picks the weight),0.5,0.4578
+FiQA validation (picks the weight),0.55,0.46235
+FiQA validation (picks the weight),0.6,0.46478
+FiQA validation (picks the weight),0.65,0.46741
+FiQA validation (picks the weight),0.7,0.46948
+FiQA validation (picks the weight),0.75,0.46805
+FiQA validation (picks the weight),0.8,0.46309
+FiQA validation (picks the weight),0.85,0.4575
+FiQA validation (picks the weight),0.9,0.45072
+FiQA validation (picks the weight),0.95,0.43565
+FiQA validation (picks the weight),1.0,0.42468
+FiQA,0.2,0.36829
+FiQA,0.25,0.37891
+FiQA,0.3,0.39219
+FiQA,0.35,0.40139
+FiQA,0.4,0.41015
+FiQA,0.45,0.41892
+FiQA,0.5,0.42479
+FiQA,0.55,0.42709
+FiQA,0.6,0.42791
+FiQA,0.65,0.43116
+FiQA,0.7,0.43254
+FiQA,0.75,0.43308
+FiQA,0.8,0.43064
+FiQA,0.85,0.42094
+FiQA,0.9,0.4155
+FiQA,0.95,0.40996
+FiQA,1.0,0.39883
+"FiQA, second set of hypotheticals",0.2,0.35631
+"FiQA, second set of hypotheticals",0.25,0.37411
+"FiQA, second set of hypotheticals",0.3,0.38809
+"FiQA, second set of hypotheticals",0.35,0.39972
+"FiQA, second set of hypotheticals",0.4,0.40874
+"FiQA, second set of hypotheticals",0.45,0.4159
+"FiQA, second set of hypotheticals",0.5,0.42354
+"FiQA, second set of hypotheticals",0.55,0.42814
+"FiQA, second set of hypotheticals",0.6,0.43071
+"FiQA, second set of hypotheticals",0.65,0.43106
+"FiQA, second set of hypotheticals",0.7,0.43427
+"FiQA, second set of hypotheticals",0.75,0.43171
+"FiQA, second set of hypotheticals",0.8,0.42939
+"FiQA, second set of hypotheticals",0.85,0.42182
+"FiQA, second set of hypotheticals",0.9,0.41654
+"FiQA, second set of hypotheticals",0.95,0.40963
+"FiQA, second set of hypotheticals",1.0,0.39883
+SciFact,0.2,0.77257
+SciFact,0.25,0.77438
+SciFact,0.3,0.77905
+SciFact,0.35,0.77745
+SciFact,0.4,0.77596
+SciFact,0.45,0.77096
+SciFact,0.5,0.77259
+SciFact,0.55,0.77037
+SciFact,0.6,0.77098
+SciFact,0.65,0.76791
+SciFact,0.7,0.76205
+SciFact,0.75,0.75993
+SciFact,0.8,0.75117
+SciFact,0.85,0.74658
+SciFact,0.9,0.74112
+SciFact,0.95,0.73332
+SciFact,1.0,0.72615
+NFCorpus,0.2,0.3767
+NFCorpus,0.25,0.37658
+NFCorpus,0.3,0.37651
+NFCorpus,0.35,0.37642
+NFCorpus,0.4,0.37593
+NFCorpus,0.45,0.37516
+NFCorpus,0.5,0.37538
+NFCorpus,0.55,0.37607
+NFCorpus,0.6,0.37408
+NFCorpus,0.65,0.37146
+NFCorpus,0.7,0.36965
+NFCorpus,0.75,0.36898
+NFCorpus,0.8,0.366
+NFCorpus,0.85,0.36405
+NFCorpus,0.9,0.36031
+NFCorpus,0.95,0.35811
+NFCorpus,1.0,0.35333
