@@ -1,7 +1,7 @@
 # RAG Pipeline Optimizer — Final Report
 
 > **Corrected in Phase 5b (2026-12-27).** The HyDE×N retrieval gains here come from 40 sampled questions per corpus. On all 648 FiQA questions an equal
-> average with 4 hypotheticals scores below the plain question, so the pipeline now gives the question 70% of the search vector. See [Phase 5b in the README](../README.md#phase-5b).
+> average with 4 hypotheticals scores below the plain question, so the pipeline now gives the question 70% of the search vector. That search scores 0.433 nDCG@10 on the same 648 questions, against 0.239 for BM25. See [Phase 5b in the README](../README.md#phase-5b).
 
 **A measurement-first study of what actually moves RAG quality.**
 Project window: 2026-06-01 → 2026-06-07 (7 phases, Mon–Sun). Author: Anthony Rodrigues.
@@ -47,8 +47,8 @@ notebook or a deterministic eval script.
 - 7-way chunking ablation on NFCorpus: best chunker (`sentence`) won **+3.6% nDCG@10** — but
   fixed 256/512/1024 spanned just **0.004 nDCG@10**, and `recursive_256`/`fixed_512` *underperformed*
   doing nothing.
-- **Finding:** chunking is **encoder-bounded**, not free lift. "Use 512-1024 token chunks" is
-  contingent on a long-context embedder, not a law. 78.6% of docs overflowed the 256-tok window
+- **Finding:** chunking is **encoder-bounded**, not free lift. "Use 512-1024 token chunks"
+  did not help here, and Phase 2 found no real gain from 512-token chunks with longer windows either. 78.6% of docs overflowed the 256-tok window
   yet chunking barely helped.
 
 ### Phase 2 — Embedding head-to-head & the chunking-vs-window law (2026-06-02)
@@ -65,12 +65,12 @@ notebook or a deterministic eval script.
 ### Phase 3 — Index structure & the ANN crossover (2026-06-03)
 *Q: which FAISS index, and at what corpus size does ANN stop being a liability?*
 - Traced Flat/IVF/HNSW/IVFPQ across 3.6k→57k vectors (added FiQA-2018, 57,638 docs).
-- Below ~10k vectors a **2-line NumPy matmul wins on quality, latency, build time AND RAM**. HNSW
-  only earns its keep past the crossover (~40k+); at 57k it's 5.6× faster than Flat for −0.004 nDCG.
-- **Surprise:** IVF is **Pareto-dominated by HNSW at every N** — exact-quality IVF is slower than
-  brute force even at 57k, and `nprobe=1` throws away 47% nDCG@10 to save 0.36 ms.
-- **Finding:** most RAG knowledge bases (10³–10⁵ vectors) sit *below* the point where an ANN index
-  helps. The "HNSW is 70× faster" claims are measured at 10M vectors and don't transfer.
+- Below ~10k vectors a **2-line NumPy matmul** is exact, needs almost no build time and uses the least RAM.
+  HNSW is faster there, but by less than 0.2 ms. It only earns its keep past the crossover (~40k+); at 57k it's 5.6× faster than Flat for −0.004 nDCG.
+- **Surprise:** IVF had **no useful setting**. Exact-quality IVF is slower than brute force even at 57k,
+  and on SciFact `nprobe=1` throws away 47% nDCG@10 to save 0.23 ms.
+- **Finding:** a knowledge base under ~40k vectors sits *below* the point where an ANN index helps.
+  The "HNSW is 70× faster" claims are measured at 10M vectors and don't transfer.
 
 ### Phase 4 — Re-ranking, the lever that made retrieval worse (2026-06-04)
 *Q: does a cross-encoder re-ranker improve a strong E5 first stage?*
@@ -102,22 +102,22 @@ notebook or a deterministic eval script.
   precision (0.234→1.0) for just **+6 pts** correctness; HyDE×N ties the oracle.
 - **Context poisoning:** wrong-but-plausible context cut correctness **54% (below closed-book)**
   while the model stayed **0.83 faithful** to the garbage. **No retrieval beats bad retrieval.**
-- **Backward link half-works:** a cross-encoder on HyDE×N's better candidates flips positive-vs-naive
-  on 2/3 corpora, but raw HyDE×N still beats it everywhere — better retrieval makes the re-ranker
+- **Backward link half-works:** on these 40-question samples a cross-encoder beat plain E5 on 2/3 corpora
+  with either candidate list, but raw HyDE×N still beats it everywhere — better retrieval makes the re-ranker
   *redundant*, not rescued. The per-query router's oracle ceiling (≤0.046) isn't worth building.
 - **Frontier generators** win the hard tail only (+50% correctness at 15-83× cost).
 
 ### Phase 7 — End-to-end pipeline, production & UI (2026-06-07)
 *Q: does the optimal pipeline beat naive RAG end to end, and can it be productionised?*
 - Froze Phases 1-6 into importable code (`src/pipeline.py`, `predict.py`, `evaluate.py`, `llm.py`),
-  77 offline tests, and a web demo.
+  an offline test suite, and a web demo.
 - **Retrieval:** HyDE×N beats naive E5 on all 3 corpora (+0.116/+0.031/+0.040 nDCG@10).
 - **Generation:** optimal HyDE×N (0.604) **ties the gold oracle** and beats naive E5 (0.542). A
   cheap generator on a reliable retriever is as good as perfect retrieval.
 - **Live:** the assembled pipeline answered an unseen FiQA query — 4 hypotheticals → 5 passages →
   a cited answer at **citation-grounding 1.00**.
-- **Finding:** the project's bottom line — *retrieval reliability beats ranking precision*, made
-  tangible in the UI's poisoning toggle.
+- **Finding:** *retrieval reliability beats ranking precision*. The web demo shows it in one chart: the same 24 questions
+  answered with wrong posts, no posts, plain E5 search and HyDE×N.
 
 ---
 

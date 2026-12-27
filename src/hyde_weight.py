@@ -31,7 +31,7 @@ WEIGHTS = tuple(round(0.05 * i, 2) for i in range(4, 21))
 EQUAL = 0.2  # the question's share when it and 4 hypotheticals count the same
 # file of hypothetical answers -> (BEIR dataset, split, label)
 RUNS = {
-    "fiqa_validation": ("fiqa", "validation", "FiQA validation (picks the weight)"),
+    "fiqa_validation": ("fiqa", "validation", "FiQA validation"),
     "fiqa": ("fiqa", "test", "FiQA"),
     "fiqa_second_run": ("fiqa", "test", "FiQA, second set of hypotheticals"),
     "scifact": ("scifact", "test", "SciFact"),
@@ -184,7 +184,7 @@ def main():
         return
     results = {run: sweep(run, encoder) for run in RUNS}
     best = WEIGHTS[int(results["fiqa_validation"]["ndcg"].mean(axis=1).argmax())]
-    print(f"weight chosen on FiQA validation: {best:.2f} | weight in src/pipeline.py: {HYDE_QUESTION_WEIGHT:.2f}")
+    print(f"best weight on FiQA validation: {best:.2f} | weight in src/pipeline.py: {HYDE_QUESTION_WEIGHT:.2f}")
 
     rows, curve = [], []
     for r in results.values():

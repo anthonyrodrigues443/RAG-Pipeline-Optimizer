@@ -1,21 +1,21 @@
 dataset,question_weight,ndcg10
-FiQA validation (picks the weight),0.2,0.37966
-FiQA validation (picks the weight),0.25,0.39749
-FiQA validation (picks the weight),0.3,0.41342
-FiQA validation (picks the weight),0.35,0.42756
-FiQA validation (picks the weight),0.4,0.43741
-FiQA validation (picks the weight),0.45,0.44886
-FiQA validation (picks the weight),0.5,0.4578
-FiQA validation (picks the weight),0.55,0.46235
-FiQA validation (picks the weight),0.6,0.46478
-FiQA validation (picks the weight),0.65,0.46741
-FiQA validation (picks the weight),0.7,0.46948
-FiQA validation (picks the weight),0.75,0.46805
-FiQA validation (picks the weight),0.8,0.46309
-FiQA validation (picks the weight),0.85,0.4575
-FiQA validation (picks the weight),0.9,0.45072
-FiQA validation (picks the weight),0.95,0.43565
-FiQA validation (picks the weight),1.0,0.42468
+FiQA validation,0.2,0.37966
+FiQA validation,0.25,0.39749
+FiQA validation,0.3,0.41342
+FiQA validation,0.35,0.42756
+FiQA validation,0.4,0.43741
+FiQA validation,0.45,0.44886
+FiQA validation,0.5,0.4578
+FiQA validation,0.55,0.46235
+FiQA validation,0.6,0.46478
+FiQA validation,0.65,0.46741
+FiQA validation,0.7,0.46948
+FiQA validation,0.75,0.46805
+FiQA validation,0.8,0.46309
+FiQA validation,0.85,0.4575
+FiQA validation,0.9,0.45072
+FiQA validation,0.95,0.43565
+FiQA validation,1.0,0.42468
 FiQA,0.2,0.36829
 FiQA,0.25,0.37891
 FiQA,0.3,0.39219

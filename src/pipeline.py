@@ -36,7 +36,7 @@ from .index import EMB_TAG, Progress, ensure_embeddings, load_encoder
 from .retrieval_eval import topk_search
 
 DEFAULT_HYDE_N = 4              # hypotheticals per question (phases 5-7 used 2)
-HYDE_QUESTION_WEIGHT = 0.7      # the question's share of the search vector, chosen on FiQA validation
+HYDE_QUESTION_WEIGHT = 0.7      # the question's share of the search vector, best of 17 on FiQA validation
 
 
 class ContextCondition(str, enum.Enum):

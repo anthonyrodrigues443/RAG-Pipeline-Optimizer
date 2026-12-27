@@ -2,6 +2,8 @@
 
 Primary metric **nDCG@10** throughout (BEIR standard). Retriever backbone after Phase 2 is **E5-base-v2** (numpy matmul / exact). One header table per phase; full per-config numbers live in the per-phase CSVs under `results/`.
 
+Phases 5 to 7 tested HyDE×N on 40 sampled questions per corpus. [Phase 5b](#phase-5b), at the end, repeats it on the full test sets and corrects it for FiQA.
+
 ---
 
 ## Phase 1 — Chunking strategy (NFCorpus, baselines)
@@ -11,7 +13,7 @@ Primary metric **nDCG@10** throughout (BEIR standard). Retriever backbone after 
 |----------|--------:|------|
 | BM25 (lexical baseline) | 0.3071 | sparse floor |
 | MiniLM-L6 whole-doc | 0.3189 | dense floor |
-| Best chunker (fixed-256, max-pool) | ~0.330 | +3.6% over whole-doc — but encoder-dependent |
+| Best chunker (sentence, max-pool) | 0.3303 | +3.6% over whole-doc, but encoder-dependent |
 
 **Finding:** chunking helps, but the lift is small and conditional on the encoder's context window — set up "the law" tested in Phase 2.
 
@@ -37,7 +39,7 @@ Primary metric **nDCG@10** throughout (BEIR standard). Retriever backbone after 
 | NFCorpus | 3,633 | 0.3525 | 0.17 ms | Flat (ANN not worth it) |
 | FiQA | 57,638 | 0.3987 | 2.08 ms | HNSW ef=128 (0.37 ms, 5.6×) |
 
-**Findings:** below ~10k vectors an ANN index is pure overhead (IVF threw away 47% nDCG@10 to save 0.36 ms); HNSW only *pays* past ~40k vectors. IVF is Pareto-dominated by HNSW at every N. Also falsified the Phase-2 "Nomic long-doc dilution" intuition.
+**Findings:** below ~10k vectors an ANN index is pure overhead (IVF threw away 47% nDCG@10 to save 0.23 ms); HNSW only *pays* past ~40k vectors. IVF had no useful setting: it was slower than Flat or lost about 5% of nDCG@10 or more. Also falsified the Phase-2 "Nomic long-doc dilution" intuition.
 
 ## Phase 4 — Re-ranking (the lever that made retrieval worse)
 *Question: does a cross-encoder re-ranker improve nDCG@10 over E5?*
@@ -47,10 +49,10 @@ Primary metric **nDCG@10** throughout (BEIR standard). Retriever backbone after 
 | E5 (no rerank) | 0.3987 | — | baseline |
 | Oracle@100 (ceiling) | 0.7706 | +0.372 | ordering is the gap, candidates are fine |
 | MiniLM-L6 (22M) @100 | 0.3862 | −0.012 | hurts |
-| BGE-base (278M) @100 | 0.3134 | −0.085 | **bigger = worse** |
+| BGE-base (278M) @100 | 0.3134 | −0.085 | **worst of the four** |
 | GPT-5.x listwise (n=30 subset) | 0.7203 | beats E5 | wins quality, $50/1k, 15 s/q |
 
-**Findings:** every cross-encoder *reduced* nDCG@10 on a strong retriever; bigger and deeper were monotonically worse. Re-rankers are *equalisers* (lift BM25 +0.10, drag E5 −0.01 → both ~0.35), helping only a weak first stage.
+**Findings:** 10 of 12 cross-encoder runs *reduced* nDCG@10 on a strong retriever, by up to 21%, and the other two tied within 0.001. The biggest cross-encoder was the worst on all three corpora. Reranking deeper was worse at every step. Re-rankers are *equalisers* (lift BM25 +0.10, drag E5 −0.01), helping only a weak first stage.
 
 ## Phase 5 — Query transformation (HyDE / multi-query / step-back / PRF)
 *Question: does LLM query expansion beat a free no-LLM PRF on a strong retriever?*
@@ -96,7 +98,7 @@ Primary metric **nDCG@10** throughout (BEIR standard). Retriever backbone after 
 | Opus | 0.375 | 0.988 | $9.00 |
 | Codex (GPT) | 0.375 | 0.967 | $50.00 |
 
-**Findings:** (1) **Retrieval quality past "good enough" barely moves the answer** — strong→oracle raises context precision 0.234→1.0 for +6 pts correctness; HyDE×N ties oracle (within n=24 noise). (2) **Context poisoning:** wrong retrieval cuts correctness 54% (below closed-book) while the model stays 0.83 faithful to the garbage. (3) **No retrieval beats bad retrieval** (closed-book 0.40 > adversarial 0.25). (4) **Backward link half-works:** CE on HyDE×N candidates flips positive-vs-naive on 2/3 corpora but raw HyDE×N still wins everywhere → re-ranker redundant, not rescued. (5) **Frontier generators win the hard tail only** (+50% correctness at 15–83× cost); per-query router headroom ≤0.046 → not worth building.
+**Findings:** (1) **Retrieval quality past "good enough" barely moves the answer** — strong→oracle raises context precision 0.234→1.0 for +6 pts correctness; HyDE×N ties oracle (within n=24 noise). (2) **Context poisoning:** wrong retrieval cuts correctness 54% (below closed-book) while the model stays 0.83 faithful to the garbage. (3) **No retrieval beats bad retrieval** (closed-book 0.40 > adversarial 0.25). (4) **Backward link half-works:** on these 40-question samples CE beat plain E5 on 2/3 corpora with either candidate list, but raw HyDE×N still wins everywhere → re-ranker redundant, not rescued. (5) **Frontier generators win the hard tail only** (+50% correctness at 15–83× cost); per-query router headroom ≤0.046 → not worth building.
 
 ---
 
@@ -122,7 +124,7 @@ Primary metric **nDCG@10** throughout (BEIR standard). Retriever backbone after 
 
 **Exp 7.3 — live end-to-end smoke:** free-text FiQA query → 4 HyDE hypotheticals → 5 retrieved passages → cited Haiku answer at **citation grounding 1.00**, 36.8 s (CLI overhead).
 
-**Findings:** (1) **The optimal pipeline ties the gold oracle on answer correctness (0.604)** and beats naive E5 (+0.063) — a cheap generator on a reliable retriever ≈ perfect retrieval. (2) Retrieval lift (+0.03-0.12 nDCG@10) converts to only +0.06 answer correctness — diminishing downstream returns. (3) Context poisoning (adversarial 0.250 < closed-book 0.396 at 0.83 faithful) is the deployment risk → spend on reliability. Shipped as `src/pipeline.py` + 45 offline tests + Streamlit UI.
+**Findings:** (1) **The optimal pipeline ties the gold oracle on answer correctness (0.604)** and beats naive E5 (+0.063) — a cheap generator on a reliable retriever ≈ perfect retrieval. (2) Retrieval lift (+0.03-0.12 nDCG@10) converts to only +0.06 answer correctness — diminishing downstream returns. (3) Context poisoning (adversarial 0.250 < closed-book 0.396 at 0.83 faithful) is the deployment risk → spend on reliability. Shipped in June as `src/pipeline.py` with 45 offline tests and a Streamlit UI. A plain web page has since replaced the Streamlit UI, and there are now 80+ tests.
 
 ---
 
@@ -131,9 +133,10 @@ Primary metric **nDCG@10** throughout (BEIR standard). Retriever backbone after 
 
 ---
 
+<a id="phase-5b"></a>
 ## Phase 5b: the question's share of the HyDE vector (2026-12-27)
 
-*(Full BEIR test sets, 4 hypotheticals per question from `claude-haiku-5-5`, `python -m src.hyde_weight`. The weight was picked on FiQA's 500 validation questions.)*
+*(Full BEIR test sets, 4 hypotheticals per question from `claude-haiku-5-5`, `python -m src.hyde_weight`. 70% scores best on FiQA's 500 validation questions.)*
 
 | nDCG@10 | Questions | Question only | Equal average | Question at 70% |
 |---|--:|--:|--:|--:|
@@ -142,4 +145,4 @@ Primary metric **nDCG@10** throughout (BEIR standard). Retriever backbone after 
 | SciFact | 296 | 0.726 | **0.773** | 0.762 |
 | NFCorpus | 322 | 0.353 | **0.377** | 0.370 |
 
-**Findings:** (1) The Phase 5 result that an equal average helps on all three corpora does not hold for FiQA on the full test set. (2) With the question at 70%, HyDE×4 beats the plain question on all three. On SciFact and NFCorpus the equal average scores slightly higher; the app uses 70% because it searches FiQA. (3) The best Phase 4 re-ranker still hurts the new search on FiQA (0.433 to 0.393). (4) The recommendation above stands, with HyDE×N weighted 70/30 instead of averaged equally. The 0.604 answer score was measured with the old search and has not been re-run.
+**Findings:** (1) The Phase 5 result that an equal average helps on all three corpora does not hold for FiQA on the full test set. (2) With the question at 70%, HyDE×4 beats the plain question on all three. On SciFact and NFCorpus the equal average scores slightly higher; the app uses 70% because it searches FiQA. (3) The best Phase 4 re-ranker still hurts the new search on FiQA (0.433 to 0.393). (4) The recommendation above stands, with HyDE×N weighted 70/30 instead of averaged equally. The 0.604 answer score was measured with the old search and has not been re-run. (5) BM25 with stemming, a stop list and the BEIR paper's settings (k1=0.9, b=0.4) scores 0.239 on the same 648 FiQA questions, so the app's search is 81% higher. The script prints both. With b=0.75 BM25 scores 0.253 (k1=1.2) and 0.254 (k1=1.5).

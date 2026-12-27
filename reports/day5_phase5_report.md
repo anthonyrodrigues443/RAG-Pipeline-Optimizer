@@ -7,7 +7,7 @@
 **Session:** 5 of 7
 
 ## Objective
-Phase 4 hit a wall: a cross-encoder re-ranker could not push nDCG@10 past the candidate set the first stage handed it (FiQA oracle@100 = 0.77, every re-ranker landed ~0.38). The bottleneck is **what the first stage retrieves**, not how it's ordered. This phase attacks the first stage from the *query* side — rewrite the query before retrieval — and answers one framing question:
+Phase 4 hit a wall: a cross-encoder re-ranker could not push nDCG@10 past the candidate set the first stage handed it (FiQA oracle@100 = 0.77, the four re-rankers landed between 0.31 and 0.39). The bottleneck is **what the first stage retrieves**, not how it's ordered. This phase attacks the first stage from the *query* side — rewrite the query before retrieval — and answers one framing question:
 
 > On a **strong** dense retriever (E5-base-v2), does expensive LLM query expansion (HyDE, multi-query, step-back) actually beat a **free, no-LLM, embedding-space pseudo-relevance feedback**?
 
@@ -66,7 +66,7 @@ Three BEIR corpora, identical to Phases 2–4 (corpus embeddings reused from cac
 **Interpretation:** multi-query is mildly positive on the keyword-heavy corpora (FiQA +0.035) — paraphrase diversity recovers a few lexical misses — but neutral-to-negative on NFCorpus. **Step-back hurts on all three** (worst −0.089 on NFCorpus): abstracting the query to a broader question is exactly the wrong move for a precision-sensitive dense retriever; it dilutes the specificity the embedder relies on.
 
 ### Experiment 5.5: Generator-strength ablation (Haiku vs Opus HyDE, FiQA)
-**Hypothesis (from Phase 4's "bigger was worse"):** if HyDE fails on FiQA, does a stronger generator fix it?
+**Hypothesis (from Phase 4, where the biggest cross-encoder was the worst):** if HyDE fails on FiQA, does a stronger generator fix it?
 **Result (FiQA sample, n=40):** naive 0.3377 · HyDE-Haiku 0.2632 (**−0.0745**) · HyDE-Opus 0.2990 (**−0.0387**).
 **Interpretation:** Opus narrows the loss by half but **both still lose to the raw query.** A better LLM does not flip the verdict — the failure is the *technique-on-domain* (single HyDE on financial text), not the model. Clean echo of Phase 4: throwing a bigger model at the wrong lever doesn't rescue it.
 
@@ -86,7 +86,7 @@ Three BEIR corpora, identical to Phases 2–4 (corpus embeddings reused from cac
 1. **HyDE×N is the only universally-safe query transform** (+0.116 / +0.031 / +0.040). Single-HyDE is a domain bet; averaging the hypotheticals back with the real query is what makes it robust.
 2. **Domain decides HyDE's sign.** +0.123 on scientific abstracts, −0.075 on financial Q&A — the corpus's writing style, not the LLM, determines whether a hallucinated ideal answer helps or misleads.
 3. **Step-back prompting is actively harmful for dense retrieval** (−0.03 to −0.09). A reasoning-QA technique that does not transfer to short-passage retrieval.
-4. **A bigger generator narrows but does not flip a bad technique** (Opus-HyDE −0.039 vs Haiku-HyDE −0.075 on FiQA; both < naive). Same lesson as Phase 4's "bigger re-ranker was worse."
+4. **A bigger generator narrows but does not flip a bad technique** (Opus-HyDE −0.039 vs Haiku-HyDE −0.075 on FiQA; both < naive). Phase 4 was similar: the biggest cross-encoder was the worst.
 5. **Free PRF buys recall, not ranking.** Zero-LLM PRF lifts Recall@100 on all three corpora; when you can afford one LLM call, HyDE×N dominates it on nDCG@10. The two are complementary, not competing.
 6. **Recall-vs-nDCG split reframes Phase 4.** Several transforms raise Recall@100 while lowering nDCG@10 (HyDE on NFCorpus: R@100 0.350→0.431, nDCG −0.003) — they pull more gold into the pool but rank it worse. That is precisely the input a re-ranker needs. Phase 4's re-rankers may have failed partly because naive first-stage recall was already near-exhausted; query expansion that lifts R@100 is what gives a re-ranker something to fix.
 

@@ -1,32 +1,54 @@
 # RAG Pipeline Optimizer
 
-Most RAG advice is folk remedies. This project isolates each lever (chunking, embeddings, index, re-ranker, query transform, generator) and measures it on three BEIR corpora, with an eval harness validated against published BM25 numbers.
+I kept reading the same RAG advice: chunk at 512 tokens, always add a reranker, use HyDE, put it all in HNSW. It rarely came with numbers. So I ran 100+ retrieval benchmarks on chunking, embeddings, indexing, reranking and query rewriting ([log](results/EXPERIMENT_LOG.md), [raw results](results/)).
+
+Then I built a [web app](#the-app) with what worked. It answers money questions from 57,638 finance posts and cites the posts it used.
 
 [![CI](https://github.com/anthonyrodrigues443/RAG-Pipeline-Optimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/anthonyrodrigues443/RAG-Pipeline-Optimizer/actions/workflows/ci.yml)
 
-**Headline: none of the four cross-encoder re-rankers tested gave a meaningful gain over dense retrieval on any of the three corpora.** Reranking E5's top 100 lowered nDCG@10 on SciFact and FiQA for all four; on NFCorpus two lowered it and the two MiniLMs tied (within 0.001). Re-rankers are equalisers. They lift a weak BM25 first stage and drag a strong dense one down onto the same band. The most-recommended RAG lever does not pay for itself here.
+## Results
 
-| Configuration | Metric | Score |
-|---------------|--------|------:|
-| BM25 baseline | SciFact nDCG@10 | 0.652 |
-| Dense MiniLM-L6 | SciFact nDCG@10 | 0.648 |
-| E5-base-v2, whole docs | SciFact nDCG@10 | **0.727** |
-| E5 + best cross-encoder re-ranker (MiniLM-L12) | SciFact nDCG@10 | 0.694 |
-| **The app's search: E5 + HyDE×4, question at 70%, no re-ranker** | FiQA nDCG@10, all 648 questions | **0.433** (E5 alone 0.399, BM25 0.239) |
-| E5 + HyDE×2 at equal weight, no re-ranker, Haiku + citation enforcement | FiQA answer correctness, 24 questions | **0.604** (ties the 0.604 gold-oracle ceiling) |
-| Adversarial (plausible-but-wrong) context | FiQA answer correctness | 0.250, below 0.396 closed-book |
+| Search over 57,638 finance posts (FiQA), 648 test questions | nDCG@10 | A right post in the top 5 |
+|---|---:|---:|
+| BM25 keyword search | 0.239 | 40% |
+| E5 embeddings | 0.399 | 60% |
+| E5 + 4 draft answers from an LLM (HyDE), equal mix | 0.368 | 56% |
+| **E5 + the same drafts, question at 70% (the app)** | **0.433** | **65%** |
 
-Run it:
+nDCG@10 goes from 0 to 1. It is higher when the right posts sit nearer the top of the first 10. The [BEIR paper](https://arxiv.org/abs/2104.08663) reports 0.236 for BM25 on the same data.
+
+- **nDCG@10 is 81% higher than with BM25 (0.239 to 0.433).** Most of that came from E5, which I picked from 4 embedding models.
+- **On these posts, HyDE made search worse until I changed the mix.** The [usual recipe](https://arxiv.org/abs/2212.10496) gives the question and every draft the same weight. That took nDCG@10 from 0.399 down to 0.368. With the question at 70% it went up to 0.433. That weight scored best on 500 separate questions.
+- **I tested 4 cross-encoder rerankers on 3 public datasets (1,271 questions) and dropped them.** 10 of 12 runs lowered nDCG@10, by up to 21% (BGE-base on the finance posts, 0.399 to 0.313). The other two tied within 0.001.
+- **80+ automated tests** cover the pipeline, the scoring and the web app. They run offline.
+
+## The app
+
+![The app answers "How can I withdraw money from my LLC?" in a few lines. Each claim has a source number, and the two posts it used are listed next to it.](results/ui_screenshot.png)
+
+*A saved example from June, made with 2 drafts in an equal mix. In the app, each number opens its source post.*
+
+1. An LLM writes 4 quick draft answers to your question. They are only used for the search.
+2. E5 turns the question and the drafts into one search vector. The question counts for 70% of it.
+3. The app compares that vector with all 57,638 posts and keeps the best 5. There is no reranker.
+4. The LLM reads the first 110 words of each of those 5 posts. It writes a short answer from them only, and cites the ones it used.
+
+The search and the prompts are in [`src/pipeline.py`](src/pipeline.py). The web server is [`app.py`](app.py).
+
+## Run it
 
 ```bash
-git clone https://github.com/anthonyrodrigues443/RAG-Pipeline-Optimizer.git && cd RAG-Pipeline-Optimizer
+git clone https://github.com/anthonyrodrigues443/RAG-Pipeline-Optimizer.git
+cd RAG-Pipeline-Optimizer
 pip install -r requirements.txt
-pytest -q                                                # offline test suite: no data, models, or network
-python -m src.predict "How is freelance income taxed?"   # end-to-end cited answer (first run builds the index)
-python -m src.evaluate --phase7                          # replay the Phase 7 comparison (2 hypotheticals, equal average)
-python -m src.hyde_weight                                # reproduce the full-test-set HyDE table (Phase 5b)
-python app.py                                            # web demo at http://localhost:8502
+python app.py                                            # the web app, at http://localhost:8502
+python -m src.predict "How is freelance income taxed?"   # one cited answer in the terminal
+python -m src.hyde_weight                                # rebuild the 0.239 and 0.433 scores
+python -m src.evaluate --phase7                          # replay the June comparison (Phase 7)
+pytest -q                                                # no data, models or network needed
 ```
+
+The app runs on your own machine. Its example questions use saved answers, so they work right away. Your own questions need an LLM and a search index.
 
 **Live answers need an LLM.** `src.predict` and the app use whichever of these you have:
 
@@ -43,12 +65,19 @@ Restart the app after changing it.
 about 10 minutes on an M5 GPU and 40 on CPU. It happens once and resumes if interrupted. Set
 `EMBED_DEVICE=cpu` if your GPU misbehaves. GPU builds use half precision: full-corpus scores are unchanged to about
 0.0005, but the 40-query samples can move by about 0.01, so build on CPU to reproduce those exactly
-(delete `data/processed/emb_cache` first if you already have an index).
-The app's example questions use saved results and need none of this.
+(delete `data/processed/emb_cache` first if you already have an index). `src.hyde_weight` and `src.evaluate --phase7`
+use the same index, plus two smaller ones.
 
-## Why I built this
+## How I tested it
 
-I kept reading contradictory RAG advice: chunk at 512 tokens, always add a re-ranker, HyDE helps, put everything in HNSW. None of it came with measurements at the corpus sizes most RAG systems actually run at. So I built an eval harness, validated it against published BEIR BM25 numbers (SciFact 0.652 vs about 0.665), and measured each lever in isolation on SciFact, NFCorpus, and FiQA. Four of the most repeated recommendations came out wrong, conditional, or actively harmful at this scale. Every number in this repo comes from an executed notebook or a deterministic eval script.
+I checked my scoring code first. Plain BM25, with no stemming, gets 0.652 nDCG@10 on SciFact here. The BEIR paper reports 0.665. Then I tested one part at a time on public datasets: SciFact, NFCorpus and FiQA (the finance posts). This is how the advice held up:
+
+| The advice | What I measured | What the app does |
+|---|---|---|
+| Chunk at 512 tokens | 512-token chunks scored within 1% of whole documents, with each of 3 embedding models (NFCorpus) | Embeds whole posts |
+| Always add a reranker | 10 of 12 cross-encoder runs lowered nDCG@10 and the other two tied | Has none |
+| Use HyDE | The equal mix took nDCG@10 from 0.399 to 0.368 on FiQA. With the question at 70% it was 0.433 | Gives the question 70% |
+| Put it all in HNSW | HNSW was 5.6 times faster than exact search on FiQA (0.37 against 2.08 ms), but nDCG@10 fell from 0.399 to 0.395 | Searches every post |
 
 ## The full research log
 
@@ -75,8 +104,9 @@ flowchart LR
     G --> A["Grounded, cited answer"]
 ```
 
-`app.py` runs the HyDE path. The free PRF branch, HNSW for larger corpora and a frontier model for hard questions were
-only measured.
+`app.py` runs the HyDE path. The free PRF branch, HNSW and a frontier model for hard questions were only measured. FiQA's
+57,638 posts are just past the ~40k line below. The app still searches every post: it is exact, simple to reproduce
+and takes a few milliseconds.
 
 > **Recommendation:** E5-base-v2 over **whole documents**; **exact** NumPy top-k (Flat below ~40k vectors, HNSW
 > `ef=128` above); **skip the cross-encoder re-ranker entirely**; apply **HyDE×N with the question at 70% of the
@@ -119,19 +149,11 @@ These answers were scored with the June search (2 hypotheticals, equal average).
 **The headline:** a cheap Haiku generator on the June search **ties the unreachable gold oracle (0.604)** and
 beats naive E5 (+0.063). But feed it plausible-but-wrong passages and correctness collapses to **0.250 — *below*
 closed-book (0.396)** — while the model stays **0.83 "faithful"** to the garbage. Told to use only those
-passages, it mostly says the answer is not there (14 of 24 questions), so it scores below answering from memory.
+passages, it mostly says the answer is not there (19 of 24 questions), so it scores below answering from memory.
 
 ![end-to-end](results/phase7_end_to_end.png)
 
-#### Try it — the interactive demo
-
-A small web app answers personal finance questions from the FiQA posts and shows its sources, with one chart of how
-answer quality falls when retrieval goes wrong. ([`app.py`](app.py) · `python app.py`)
-
-![RAG Pipeline Optimizer UI](results/ui_screenshot.png)
-
-*The demo page: a saved FiQA answer with every claim linked back to the post it came from, and the same 24
-questions scored under four context conditions. Wrong posts (25) lands below no posts at all (40).*
+*The left chart is the June test on 40 sampled questions per corpus. The retrieval table above covers the full test sets.*
 
 #### What each phase decided
 
@@ -139,7 +161,7 @@ questions scored under four context conditions. Wrong posts (25) lands below no 
 |------:|-----------|---------|----------|
 | 1 | **Chunking** | Whole-doc; chunking is *encoder-bounded*, not free lift | Best chunker +3.6% on NFCorpus, but fixed 256/512/1024 span just 0.004 nDCG@10 with a 256-tok encoder |
 | 2 | **Embedding** | **E5-base-v2** — the dominant lever | MiniLM→E5 = +12.2%/+10.7% nDCG@10, ~3× any chunking gain; hybrid BM25+dense RRF *hurt* |
-| 3 | **Index** | Exact Flat below ~40k vectors; HNSW above | IVF is Pareto-dominated at every N; ANN *loses* nDCG to save sub-ms below the crossover |
+| 3 | **Index** | Exact Flat below ~40k vectors; HNSW above | Below the crossover HNSW saves less than 1 ms. IVF is either slower than Flat or loses about 5% of nDCG@10 or more |
 | 4 | **Re-ranker** | **None** | No cross-encoder gave a meaningful gain over a strong E5 stage, and most hurt it; the 278M model was worse than the 22M one |
 | 5 | **Query transform** | **HyDE×N** | Best of five transforms on 40 sampled questions per corpus; single-HyDE flipped sign by domain (+0.12 / −0.075). Re-tested in Phase 5b |
 | 5b | **HyDE weight** | Question at 70%, hypotheticals share 30% | On the full test sets an equal average costs FiQA 0.031 nDCG@10; at 70% HyDE×4 beats the plain question on all 3 corpora (+0.034 / +0.036 / +0.016) |
@@ -159,8 +181,9 @@ vs whole-document?
 #### Headline finding
 > **78.6% of NFCorpus documents overflow the embedding model's 256-token window — yet chunking buys only
 > +3.6% nDCG@10, and only via *finer granularity*. Chunks larger than the encoder window (512/1024 tokens) are
-> statistically identical to not chunking at all (spread = 0.004 nDCG@10).**
-> The widely-repeated "use 512–1024 token chunks" advice is contingent on a long-context embedder — not a law.
+> about the same as not chunking at all (spread = 0.004 nDCG@10).**
+> The widely-repeated "use 512–1024 token chunks" advice did not help here, and Phase 2 found no real gain from
+> 512-token chunks with longer windows either.
 
 #### Harness validation (so the rest of the project is trustworthy)
 | Dataset | Our BM25 nDCG@10 | Published (BEIR) | Δ |
@@ -209,9 +232,9 @@ vs whole-document?
 </td>
 <td valign="top" width="38%">
 
-**Key Insight:** Chunking is encoder-bounded, not free lift — fixed 256/512/1024 span just 0.004 nDCG@10. "Use 512–1024 token chunks" is contingent on a long-context embedder, not a law.<br><br>
+**Key Insight:** Chunking is encoder-bounded, not free lift — fixed 256/512/1024 span just 0.004 nDCG@10. "Use 512–1024 token chunks" did not help here, and Phase 2 found no real gain from 512-token chunks with longer windows either.<br><br>
 **Surprise:** 78.6% of NFCorpus docs overflow the 256-token window, yet chunking buys only +3.6% — and `recursive_256` (−0.4%) and `fixed_512` (−0.7%) actually *underperformed* doing nothing.<br><br>
-**Research:** Chroma Research, 2024 — reported a ~9% recall spread across chunkers, so we expected chunking to matter a lot (it didn't, with a 256-tok encoder). NVIDIA, 2024 — page-level chunking won, framing the granularity ablation.<br><br>
+**Research:** Chroma Research, 2024 — reported a ~9% recall spread across chunkers, so we expected chunking to matter a lot (it didn't, with a 256-tok encoder). NVIDIA, 2025 — page-level chunking won, framing the granularity ablation.<br><br>
 **Best Model So Far:** Dense MiniLM + `sentence` chunking — NFCorpus nDCG@10 **0.3303** (SciFact BM25 0.6523 validates the harness).
 
 </td>
@@ -251,7 +274,7 @@ vs whole-document?
 <td valign="top" width="38%">
 
 **What was tested:** Which FAISS index (Flat/IVF/HNSW/IVFPQ) to put E5 embeddings in, and at what corpus size an approximate index stops being a liability — traced across 3.6k→57k vectors after embedding a third BEIR corpus, FiQA-2018 (57,638 docs). Headline: at 57k, HNSW `ef=128` is **5.6× faster than exact Flat** (0.37 ms vs 2.08 ms) for just −0.004 nDCG@10.<br><br>
-**What worked best:** Below ~10k vectors, a 2-line NumPy/Flat matmul wins on quality, latency, build time AND RAM. HNSW only earns its keep past the crossover (~40k+).
+**What worked best:** Below ~10k vectors, a 2-line NumPy/Flat matmul. It is exact, needs almost no build time and uses the least RAM. HNSW is faster there, but by less than 0.2 ms. HNSW only earns its keep past the crossover (~40k+).
 
 </td>
 <td align="center" width="24%">
@@ -261,8 +284,8 @@ vs whole-document?
 </td>
 <td valign="top" width="38%">
 
-**Key Insight:** The decision crossover is ~tens of thousands of vectors. HNSW technically passes Flat at N≈1k but the gap only clears a meaningful 1 ms at ~40k. Most RAG knowledge bases (10³–10⁵ vectors) are below the point where an ANN index helps.<br><br>
-**Surprise:** IVF is Pareto-dominated by HNSW at *every* N — exact-quality IVF (`nprobe=nlist`) is **slower than brute force even at 57k** (3.12 ms vs Flat's 2.08 ms), and IVF `nprobe=1` throws away 47% nDCG@10 to save 0.36 ms.<br><br>
+**Key Insight:** The decision crossover is ~tens of thousands of vectors. HNSW technically passes Flat at N≈1k but the gap only clears a meaningful 1 ms at ~40k. A knowledge base under ~40k vectors is below the point where an ANN index helps.<br><br>
+**Surprise:** IVF had no useful setting. Exact-quality IVF (`nprobe=nlist`) is **slower than brute force even at 57k** (3.12 ms vs Flat's 2.08 ms). `nprobe=1` is faster than any HNSW setting, but on SciFact it throws away 47% nDCG@10 to save 0.23 ms.<br><br>
 **Research:** Johnson, Douze & Jégou, 2019 (FAISS) — the IVF/PQ knobs and `nlist≈4·√N` heuristic. Couchbase/BigData Boutique, 2025 — the cited "HNSW 70× faster" claim measured at **10M** vectors, which this phase stress-tested at RAG scale and found doesn't transfer. Bonus: Nomic long-doc *dilution* hypothesis falsified (Spearman +0.009).<br><br>
 **Best Model So Far:** E5-base-v2 (whole-doc) — SciFact nDCG@10 **0.7274**, NFCorpus **0.3525**, FiQA-2018 **0.3987**; served Flat below ~10k, HNSW `ef=128` above ~40k.
 
@@ -288,7 +311,7 @@ vs whole-document?
 <td valign="top" width="38%">
 
 **Key Insight:** Re-rankers are *equalisers, not amplifiers* — Exp 4.4 shows the same MiniLM-L6 lifts BM25 **+0.10** and drags E5 **−0.01** onto its own ~0.35 band. "Re-rankers always help" is an artifact of benchmarking them on a weak BM25 first stage; re-rank a retriever that already clears the re-ranker's ceiling and you buy latency to *lose* accuracy.<br><br>
-**Surprise:** Bigger = worse, in both families — 278M BGE was the worst cross-encoder, and **Claude Opus re-ranking (0.644) lost to doing nothing (0.651)** while smaller Haiku helped. Deeper is also monotonically worse (FiQA 0.404 @10 → 0.379 @200). On 30 FiQA questions that already had a right post in the top 10, GPT-5.x beat E5 by the most (0.720 vs 0.651), at $50/1k and 15 s/query. A 22M cross-encoder got 0.681 there at $0.001/1k and 49 ms, but its best gain over all 648 questions was 0.005.<br><br>
+**Surprise:** The biggest cross-encoder was the worst: 278M BGE came last on all 3 datasets. **Claude Opus re-ranking (0.644) also lost to doing nothing (0.651)**, while Haiku helped. Deeper is also monotonically worse (FiQA 0.404 @10 → 0.379 @200). On 30 FiQA questions that already had a right post in the top 10, GPT-5.x beat E5 by the most (0.720 vs 0.651), at $50/1k and 15 s/query. A 22M cross-encoder got 0.681 there at $0.001/1k and 49 ms, but its best gain over all 648 questions was 0.005.<br><br>
 **Research:** Nogueira & Cho, 2019 (BERT re-ranking) — the cross-encoder paradigm we stress-tested. Sun et al., 2023 (RankGPT) — listwise LLM re-ranking, the protocol for the frontier head-to-head. BEIR (Thakur, 2021) already hinted MS-MARCO cross-encoders transfer unevenly out-of-domain — the thread this phase pulled.<br><br>
 **Best Model So Far:** E5-base-v2 (whole-doc, **no re-ranker**) — SciFact nDCG@10 **0.7274**, NFCorpus **0.3532**, FiQA-2018 **0.3987**. Re-ranking ruled out as a default lever; revisited only on a weak (BM25) first-stage path.
 
@@ -318,7 +341,7 @@ vs whole-document?
 <td valign="top" width="38%">
 
 **Key Insight:** Domain decides HyDE's sign — +0.123 on scientific abstracts (corpus is literally written in the form HyDE hallucinates), −0.075 on messy financial Q&A. The corpus writing style, not the LLM, determines whether a hallucinated ideal answer helps or misleads.<br><br>
-**Surprise:** A bigger generator narrows but does **not** flip a bad technique — Opus-HyDE (−0.039) still loses to the raw query on FiQA, same as Haiku-HyDE (−0.075). Step-back prompting is actively harmful for dense retrieval (−0.03 to −0.09): a reasoning-QA trick that doesn't transfer. Echo of Phase 4's "bigger re-ranker was worse."<br><br>
+**Surprise:** A bigger generator narrows but does **not** flip a bad technique — Opus-HyDE (−0.039) still loses to the raw query on FiQA, same as Haiku-HyDE (−0.075). Step-back prompting is actively harmful for dense retrieval (−0.03 to −0.09): a reasoning-QA trick that doesn't transfer. Phase 4 was similar: the biggest cross-encoder was the worst.<br><br>
 **Research:** Gao et al., 2022 (HyDE) — gains largest on *weak* encoders, a warning flag for strong E5, so we added a free PRF bar any LLM trick must clear. Zheng et al., 2023 (step-back) — built for reasoning QA, tested whether it transfers (it doesn't). Rocchio, 1971 (PRF) — run free in embedding space on cached vectors.<br><br>
 **Best Model So Far:** E5-base-v2 (whole-doc, no re-ranker) + **HyDE×N** where domain suits — SciFact nDCG@10 **0.7274**, NFCorpus **0.3532**, FiQA-2018 **0.3987**; HyDE×N adds a robust query-side lift, free PRF buys Recall@100 on all three.
 
@@ -346,8 +369,8 @@ vs whole-document?
 <td valign="top" width="38%">
 
 **Key Insight (close the loop):** retrieval quality *past "good enough"* barely moves the answer — going from strong E5 to a perfect oracle (context-precision 0.234→1.0) lifts correctness just 6 points (0.542→0.604). The five-phase nDCG@10 chase has steeply diminishing **downstream** returns.<br><br>
-**Surprise (context poisoning):** feeding plausible-but-wrong passages **cut correctness by 54% (0.54→0.25), *below* closed-book**, while the model stayed **0.83 faithful** to the garbage — told to use only those passages, it mostly says the answer is not there (14 of 24 questions). And **no retrieval beats bad retrieval** (closed-book 0.40 > adversarial 0.25).<br><br>
-**Backward link (closes Phase 4/5):** re-ranking HyDE×N's higher-recall candidates flips the cross-encoder from harmful to *helpful-vs-naive* on 2/3 corpora — but **raw HyDE×N still beats CE-on-HyDE×N everywhere**: better retrieval makes the re-ranker *redundant*, not rescued.<br><br>
+**Surprise (context poisoning):** feeding plausible-but-wrong passages **cut correctness by 54% (0.54→0.25), *below* closed-book**, while the model stayed **0.83 faithful** to the garbage — told to use only those passages, it mostly says the answer is not there (19 of 24 questions). And **no retrieval beats bad retrieval** (closed-book 0.40 > adversarial 0.25).<br><br>
+**Backward link (closes Phase 4/5):** on these 40-question samples the cross-encoder beat plain E5 on 2/3 corpora with either candidate list, E5's (+0.025, +0.009) or HyDE×N's (+0.043, +0.021). But **raw HyDE×N still beats CE-on-HyDE×N everywhere**: better retrieval makes the re-ranker *redundant*, not rescued.<br><br>
 **Frontier (same context, fixed judge):** on the hard tail, Opus & Codex(GPT) convert **+50% more answers correct** (0.375 vs 0.250) at **15–83× the cost** — cheap model + good retrieval suffices for the majority; pay for the frontier generator only on the hard tail.<br><br>
 **Research:** Es et al., 2023 (RAGAS) re-implemented with a Claude judge + E5; HyDE candidates reused from Phase 5. Self-reviewed adversarially — all numeric claims re-derived from the CSVs; confounds documented in the report.
 
@@ -366,7 +389,7 @@ vs whole-document?
 <tr>
 <td valign="top" width="38%">
 
-**What was built:** The consolidated pipeline as importable production code — [`src/pipeline.py`](src/pipeline.py) (E5 whole-doc + exact NumPy top-k + HyDE×N, **no re-ranker** + Haiku generator with citation enforcement), [`src/predict.py`](src/predict.py), [`src/evaluate.py`](src/evaluate.py), a web demo, and 77 offline tests. Then the end-to-end question: does the optimal pipeline beat naive RAG on *both* retrieval and the answer?<br><br>
+**What was built:** The consolidated pipeline as importable production code: [`src/pipeline.py`](src/pipeline.py) (E5 whole-doc + exact NumPy top-k + HyDE×N, **no re-ranker** + Haiku generator with citation enforcement), [`src/predict.py`](src/predict.py), [`src/evaluate.py`](src/evaluate.py), a web demo, and the offline tests. Then the end-to-end question: does the optimal pipeline beat naive RAG on *both* retrieval and the answer?<br><br>
 **What worked best:** Optimal HyDE×N lifts retrieval nDCG@10 on all 3 corpora (+0.116/+0.031/+0.040) **and** ties the gold oracle on FiQA answer correctness (0.604 vs naive 0.542).
 
 </td>
@@ -378,9 +401,9 @@ vs whole-document?
 <td valign="top" width="38%">
 
 **Key Insight:** A cheap generator on a *reliable* retriever matches an unreachable perfect oracle. The 6-phase nDCG@10 chase pays off downstream only up to "good enough" — beyond that, reliability beats precision.<br><br>
-**Surprise (live):** the production pipeline answered an unseen FiQA query end-to-end — 4 HyDE hypotheticals → 5 retrieved passages → a cited answer at **citation-grounding 1.00** — in one CPU pass (36.8 s incl. CLI overhead; 5-10× faster via direct API).<br><br>
+**Surprise (live):** the production pipeline answered an unseen FiQA query end-to-end — 4 HyDE hypotheticals → 5 retrieved passages → a cited answer at **citation-grounding 1.00** — in one CPU pass (36.8 s incl. CLI overhead; I expect the direct API to be faster, but have not measured it).<br><br>
 **Honest reporting:** answer-correctness numbers replay the Phase-6 fixed-judge cache deterministically (zero new LLM calls); retrieval is recomputed live from the cached E5 vectors. Latency includes CLI startup.<br><br>
-**Ships:** E5-base-v2 whole-doc + HyDE×N + no re-ranker + Haiku w/ citations. See the top-of-README diagram.
+**Ships:** E5-base-v2 whole-doc + HyDE×N + no re-ranker + Haiku w/ citations. See the diagram above.
 
 </td>
 </tr>
@@ -403,7 +426,7 @@ score best at 70%. On the 648 test questions the curve is almost flat from 65% t
 
 | nDCG@10 | Questions | Question only | Equal average | Question at 70% | Gain over question only (95% range) |
 |---------|----------:|--------------:|--------------:|----------------:|:------------------------------------|
-| FiQA validation | 500 | 0.425 | 0.380 | **0.469** | used to pick the weight |
+| FiQA validation | 500 | 0.425 | 0.380 | **0.469** | +0.045 (+0.033 to +0.057) |
 | **FiQA** | 648 | 0.399 | 0.368 | **0.433** | +0.034 (+0.023 to +0.045) |
 | FiQA, second set of hypotheticals | 648 | 0.399 | 0.356 | **0.434** | +0.035 (+0.024 to +0.047) |
 | SciFact | 296 | 0.726 | **0.773** | 0.762 | +0.036 (+0.020 to +0.053) |
@@ -412,8 +435,12 @@ score best at 70%. On the 648 test questions the curve is almost flat from 65% t
 <img src="results/phase5b_hyde_weight.png" width="560">
 
 In plain terms, a relevant FiQA post reaches the top 5 for 65 of 100 questions, against 60 for the question alone, 56
-for the equal average and 40 for keyword search. That keyword search is BM25 with stemming and a stop list (0.239
-nDCG@10, close to the published 0.236), which is stronger than the plain BM25 used in Phases 1 to 4 (0.218).
+for the equal average and 40 for keyword search.
+
+**The keyword search is BM25** with stemming, a stop list and the settings the BEIR paper uses (k1=0.9, b=0.4). It scores
+0.239 nDCG@10, close to the published 0.236, and is stronger than the plain BM25 used in Phases 1 to 4 (0.218). Other
+common settings do a little better: 0.253 with k1=1.2 and b=0.75, and 0.254 with k1=1.5 and b=0.75. The app's search is
+still 70% higher than the best of these. `keyword_ranking` in [`src/hyde_weight.py`](src/hyde_weight.py) takes both settings.
 
 **The re-ranker still does not pay.** The best of the four from Phase 4 (MiniLM-L12) takes the new search from 0.433
 down to 0.393 on FiQA (95% range of the change: -0.060 to -0.020). `python -m src.hyde_weight --rerank` repeats it.
@@ -429,11 +456,11 @@ the app would search with that text too.
 ### Roadmap
 | Phase | Focus | Status |
 |------:|-------|--------|
-| 1 | Chunking — fixed/recursive/semantic/sentence/doc; build + validate eval harness | ✅ |
-| 2 | Embeddings head-to-head (MiniLM vs BGE vs E5 vs GTE vs long-context) + hybrid BM25+dense | ✅ |
-| 3 | Retrieval — dense vs sparse vs hybrid fusion; index structures | ✅ |
-| 4 | Re-ranking — cross-encoder / ColBERT; tuning + error analysis | ✅ |
-| 5 | Query techniques (HyDE, multi-query, step-back) + **LLM head-to-head** | ✅ |
+| 1 | Chunking: fixed/recursive/sentence/doc; build + validate eval harness | ✅ |
+| 2 | Embeddings head-to-head (MiniLM vs BGE vs E5 vs long-context Nomic) + hybrid BM25+dense | ✅ |
+| 3 | Index structures: Flat, IVF, HNSW and IVFPQ, from 3.6k to 57k vectors | ✅ |
+| 4 | Re-ranking: 4 cross-encoders and 3 LLMs; depth sweep + error analysis | ✅ |
+| 5 | Query techniques (PRF, HyDE, multi-query, step-back) + Haiku against Opus as the HyDE writer | ✅ |
 | 6 | Generation faithfulness (RAGAS) + backward-link rerank + **frontier generators** | ✅ |
 | 7 | End-to-end optimal pipeline + web demo + tests | ✅ |
 | 5b | HyDE weight re-tested on the full test sets; app switched to 70% question | ✅ |
@@ -444,8 +471,7 @@ harness validation), **NFCorpus** (graded relevance, longer medical docs — the
 (57,638 docs — the ANN-crossover stress test and the generation/RAGAS arena). See [`data/README.md`](data/README.md).
 
 ### Primary metric
-**`nDCG@10`** — the BEIR leaderboard metric, rank/grade-aware, and the best-correlated retrieval proxy for
-end-to-end RAG quality. Secondary: Recall@10, Recall@100, MRR@10.
+**`nDCG@10`** — the BEIR leaderboard metric, rank/grade-aware. Secondary: Recall@10, Recall@100, MRR@10.
 
 ### Setup
 The "Run it" block at the top covers install, tests, inference, and the demo. Two extras:
@@ -479,5 +505,5 @@ tests/             82 offline pytest tests (no data/models/network)
 results/           metrics.json, per-phase CSVs, plots, UI screenshot, demo JSON
 reports/           detailed per-phase research reports + final_report.md
 models/            model_card.md (the pipeline has no trained weights — it's a recipe)
-config/            config.yaml
+config/            the Phase 1 settings, kept as they were run
 ```

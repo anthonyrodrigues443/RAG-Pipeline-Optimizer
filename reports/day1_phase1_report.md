@@ -12,7 +12,7 @@ and answer the first research question:
 1. **Thakur et al., *BEIR* (NeurIPS 2021)** — Established `nDCG@10` as the headline retrieval metric and
    the SciFact/NFCorpus datasets. Published **BM25 nDCG@10 ≈ 0.665 (SciFact), ≈ 0.325 (NFCorpus)** — our
    correctness target for the harness.
-2. **NVIDIA, *Evaluating Retriever for Enterprise-Grade RAG* (2024)** — Tested 7 chunking strategies × 5
+2. **NVIDIA, *Finding the Best Chunking Strategy for Accurate AI Responses* (2025)** — Tested 7 chunking strategies × 5
    datasets; **page-level chunking won (0.648 acc)**, establishing chunk granularity as a first-order lever
    and motivating an apples-to-apples ablation.
 3. **Chroma Research, *Evaluating Chunking Strategies for Retrieval* (2024)** — Reported up to a **9% recall
@@ -105,8 +105,9 @@ chunk scores to the parent doc, score with the validated harness.
 ## Key Findings
 1. **Harness is trustworthy** — BM25 reproduces published BEIR nDCG@10 within 0.02 on two datasets.
 2. **Chunking is encoder-bounded, not free lift.** Past the 256-token encoder window, bigger chunks buy nothing
-   (256/512/1024 within 0.004 nDCG@10). The popular "use 512–1024 token chunks" advice is *contingent on a
-   long-context embedder* — with a 256-tok model it is indistinguishable from doc-level.
+   (256/512/1024 within 0.004 nDCG@10). The popular "use 512–1024 token chunks" advice did not
+   help here: with a 256-tok model it is about the same as doc-level. Phase 2 later found no real gain from
+   512-token chunks with longer windows either.
 3. **The real lever is granularity below the window.** `sentence` and `fixed_128` are the only strategies that
    clearly beat the control, and they do it by putting the *first relevant passage higher* (MRR@10 0.530 vs 0.507),
    not by capturing more text.
@@ -144,7 +145,7 @@ Deferred to Phase 5 (LLM head-to-head is the Friday deliverable per the project 
 
 ## References Used Today
 - [1] Thakur et al., *BEIR: A Heterogeneous Benchmark for Zero-shot Evaluation of IR Models*, NeurIPS 2021 — https://github.com/beir-cellar/beir
-- [2] NVIDIA, *Evaluating Retriever for Enterprise-Grade RAG*, 2024 — https://developer.nvidia.com/blog/evaluating-retriever-for-enterprise-grade-rag/
+- [2] NVIDIA, *Finding the Best Chunking Strategy for Accurate AI Responses*, 2025 — https://developer.nvidia.com/blog/finding-the-best-chunking-strategy-for-accurate-ai-responses/
 - [3] Chroma Research, *Evaluating Chunking Strategies for Retrieval*, 2024 — https://research.trychroma.com/evaluating-chunking
 - [4] Anthropic, *Introducing Contextual Retrieval*, Sep 2024 — https://www.anthropic.com/news/contextual-retrieval
 

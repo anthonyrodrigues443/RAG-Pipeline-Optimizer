@@ -50,7 +50,7 @@ All retrieval on the Phase-2 champion encoder **E5-base-v2** (768d, cosine = inn
 | nfcorpus | IVF nprobe=1 | 0.1913 | 0.294 | 0.137 | 0.012 | 0.02 | 11.5 |
 | nfcorpus | HNSW ef=256 | 0.3528 | 0.994 | 0.989 | 0.22 | 0.11 | 12.2 |
 
-(R@kᵉ = recall vs the exact top-k.) **IVF nprobe=1 loses 47% nDCG@10** to save 0.36 ms; recovering exact quality (`nprobe=nlist`) makes it as slow as Flat. HNSW matches exact quality but the latency delta vs Flat is a fraction of a ms, bought with 0.1–0.26 s build + 9% RAM.
+(R@kᵉ = recall vs the exact top-k.) This table is from an earlier run. On SciFact, the saved CSV has 0.24 ms for Flat, 0.01 ms for IVF nprobe=1 and 0.7274 nDCG@10 for HNSW ef=128. **IVF nprobe=1 loses 47% nDCG@10** to save 0.23 ms; recovering exact quality (`nprobe=nlist`) makes it as slow as Flat. HNSW matches exact quality but the latency delta vs Flat is a fraction of a ms, bought with 0.1–0.26 s build + 9% RAM.
 
 ### Exp 3.3 — the crossover (FiQA 57k + latency-vs-N curve)
 **FiQA sweep:** HNSW `ef=128` → nDCG@10 0.3948 (vs exact 0.3987), R@10ᵉ 0.989, **0.37 ms vs Flat 2.08 ms (5.6×)**. IVF `nprobe=nlist` to reach exact quality = **3.12 ms, slower than Flat.**
@@ -93,13 +93,13 @@ PQ trades −20% to −64% nDCG@10 for 18–34× smaller. Not worth it at 177 MB
 ## Key Findings
 1. The brute-force matmul hid ≈0.2 ms/query; below ~10k vectors that beats every ANN index on the recall/latency/build/RAM total.
 2. **Crossover:** HNSW technically passes Flat at N≈1,000 but only matters past ~40k; at 57k it's 5.6× faster for −0.004 nDCG@10.
-3. **IVF is Pareto-dominated by HNSW at every N** — exact-quality IVF is *slower* than brute force even at 57k.
+3. **IVF had no useful setting.** Exact-quality IVF is *slower* than brute force even at 57k, and the faster settings lost about 5% of nDCG@10 or more.
 4. PQ compression (18–34×) is not worth its recall hit at RAG scale.
 5. **Nomic dilution hypothesis falsified** (Spearman +0.009) — corrected a Phase-2 intuition with data.
 
 ## What Didn't Work / Was Wrong
 - The long-document dilution hypothesis for Nomic's recall gap — **falsified**. Documented honestly rather than dropped.
-- IVF as a small-corpus speedup — it's never on the frontier; HNSW or Flat always dominate it.
+- IVF as a small-corpus speedup. It is faster there, but it loses about 5% of nDCG@10 or more.
 
 ## Error Analysis
 - NFCorpus has ~38 diffuse gold docs/query; median gold rank ≈800 for *both* encoders, so R@100 here measures deep-tail recall, not head precision (nDCG@10 is the precision-sensitive metric). This is why the Nomic gap shows up in R@100 but barely in nDCG@10.
