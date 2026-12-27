@@ -31,7 +31,7 @@ def test_paired_range_of_a_constant_gain_is_that_gain():
     assert abs(low - 0.03) < 1e-9 and abs(high - 0.03) < 1e-9
 
 
-def test_the_weight_is_not_picked_on_test_questions():
+def test_validation_and_test_questions_do_not_overlap():
     drafts = {run: json.load(open(os.path.join(DRAFTS, f"{run}.json")))["drafts"] for run in RUNS}
     assert not set(drafts["fiqa_validation"]) & set(drafts["fiqa"])
     assert set(drafts["fiqa"]) == set(drafts["fiqa_second_run"])

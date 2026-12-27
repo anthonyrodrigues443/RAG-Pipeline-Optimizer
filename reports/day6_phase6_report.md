@@ -86,7 +86,7 @@ without the LLM. **Result (FiQA, n=24, mean):**
 | **HyDE×N top-5** | **0.604** | 0.993 | 0.885 | 1.000 | 0.21 | 4.9 |
 | strong (E5 top-5) | 0.542 | 0.967 | 0.890 | 1.000 | 0.21 | 4.5 |
 | adversarial (E5 r40–60) | **0.250** | 0.831 | 0.877 | 1.000 | 0.58 | 2.3 |
-| closed-book (no context) | 0.396 | 0.000 | 0.868 | 0.04 | 0.04 | 6.2 |
+| closed-book (no context) | 0.396 | 0.000 | 0.868 | n/a | 0.04 | 6.2 |
 
 **Interpretation — three genuine findings:**
 
@@ -118,9 +118,9 @@ cross-encoder over the top-100 of the naive vs HyDE×N first stage. **Result (nD
 | NFCorpus | 0.362 | **0.393** | 0.372 (+0.009) | 0.384 (+0.021) |
 | FiQA | 0.338 | **0.378** | 0.316 (−0.022) | 0.324 (−0.014) |
 
-**Interpretation:** the backward link **half-works**. Re-ranking the higher-recall HyDE×N candidates
-does flip the cross-encoder from harmful to *helpful vs naive* on SciFact (+0.043) and NFCorpus (+0.021)
-— confirming the Phase-5 hypothesis that better candidates give the re-ranker room. **But raw HyDE×N
+**Interpretation:** the backward link **half-works**. With the higher-recall HyDE×N candidates
+the cross-encoder beat plain E5 on SciFact (+0.043) and NFCorpus (+0.021). On these 40-question samples it
+also did with E5's own candidates (+0.025 and +0.009), so nothing flipped. **Raw HyDE×N
 still beats CE-on-HyDE×N on all three corpora.** Better retrieval doesn't *rescue* the re-ranker; it
 makes it **redundant**. The cheapest correct pipeline is HyDE×N with no re-ranking at all.
 
@@ -168,8 +168,8 @@ worth building in Phase 7.
    the 0.54-vs-0.25 gap is large but not significance-tested.)*
 3. **No retrieval beats bad retrieval** (closed-book 0.40 > adversarial 0.25) — and faithfulness=0 for
    closed-book proves faithfulness ≠ correctness.
-4. **The cross-encoder backward link half-works:** better candidates flip it positive-vs-naive on 2/3
-   corpora, but raw HyDE×N still wins everywhere — the re-ranker is redundant, not rescued (closes the
+4. **The cross-encoder backward link half-works:** on these samples it beat plain E5 on 2/3 corpora
+   with either candidate list, but raw HyDE×N still wins everywhere — the re-ranker is redundant, not rescued (closes the
    Phase-4/5 thread).
 5. **Frontier generators win the hard tail only** (+50% correctness at 15–83× cost); cheap model + good
    retrieval suffices for the majority. **A per-query router isn't worth building** (oracle headroom ≤0.046).

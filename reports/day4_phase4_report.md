@@ -1,4 +1,10 @@
-# Phase 4: Re-ranking — the #1 RAG quality lever made retrieval *worse*, and the bigger the re-ranker the worse it got — RAG Pipeline Optimizer
+# Phase 4: Re-ranking made retrieval *worse*, and the biggest cross-encoder was the worst (RAG Pipeline Optimizer)
+
+> **Note (2026-12-27).** BM25 here is the plain version, which scores 0.218 on FiQA. The README compares the app with a stronger BM25 that adds
+> stemming and a stop list. It scores 0.239 on the same 648 questions. See [Phase 5b in the README](../README.md#phase-5b).
+> The title said the bigger the re-ranker, the worse it got. That was wrong: scores improved from 4M to 33M parameters, and only the 278M
+> model broke the pattern. The title, the lines that repeated it and a few numbers below now match the CSV.
+
 **Date:** 2026-06-04
 **Session:** 4 of 7
 
@@ -47,15 +53,15 @@ All re-ranking re-scores E5's top-100 candidates (top-200 retrieved). Re-rankers
 
 ### Exp 4.2 — The cross-encoder zoo (re-score E5 top-100) — **the headline**
 **Hypothesis:** bigger cross-encoder → higher nDCG@10, monotonically.
-**Result:** the opposite. **Every re-ranker underperformed or merely tied the E5 baseline** — the lone non-negative cell was MiniLM-L12 on NFCorpus at +0.0007 (a statistical tie) — and the 278M BGE model was the *worst* on 2 of 3.
+**Result:** it did not hold. **Every re-ranker underperformed or merely tied the E5 baseline** — the lone non-negative cell was MiniLM-L12 on NFCorpus at +0.0007 (a statistical tie) — and the 278M BGE model was the *worst* on all 3.
 
 | reranker | params | scifact | nfcorpus | fiqa | mean Δ vs E5 |
 |---|---|---|---|---|---|
 | **E5 (no rerank)** | — | **0.7274** | **0.3532** | **0.3987** | — |
 | TinyBERT-L2 | 4M | 0.6576 | 0.3350 | 0.3299 | −0.052 |
 | MiniLM-L6 | 22M | 0.6858 | 0.3530 | 0.3862 | −0.018 |
-| MiniLM-L12 | 33M | 0.6940 | 0.3539 | 0.3893 | −0.013 |
-| BGE-base | 278M | 0.6570 | 0.2968 | 0.3134 | **−0.069** |
+| MiniLM-L12 | 33M | 0.6940 | 0.3539 | 0.3893 | −0.014 |
+| BGE-base | 278M | 0.6570 | 0.2968 | 0.3134 | **−0.071** |
 | *oracle@100* | — | *0.9629* | *0.6459* | *0.7706* | *(ceiling)* |
 
 **Interpretation:** the MS-MARCO cross-encoders are trained on web search; SciFact (scientific), NFCorpus (medical) and FiQA (financial) are **out-of-domain**. A strong modern bi-encoder (E5) has already absorbed these domains via contrastive pre-training, so a web-trained re-ranker is a *weaker* ranker than the retriever it's "correcting." Larger ≠ better: BGE-base, despite 12× the parameters of MiniLM-L6, was the worst — capacity doesn't help when the training distribution is wrong. The oracle row proves the candidates were fine; the models simply rank them worse than E5 does.
@@ -72,7 +78,7 @@ All re-ranking re-scores E5's top-100 candidates (top-200 retrieved). Re-rankers
 | 100 | 0.3862 | 0.6858 | 472 |
 | 200 | 0.3786 | 0.6788 | 860 |
 
-**Interpretation:** at depth 10 the re-ranker is roughly neutral (FiQA 0.4037 actually edges E5's 0.3987 — the *only* configuration in the whole zoo that beat the baseline). Every candidate added past 10 injects a hard negative the bi-encoder had correctly buried, and the weak cross-encoder occasionally over-scores it — so quality falls *and* latency rises 22×. The universal advice "retrieve 100, re-rank to 10" is exactly backwards here: re-rank **10**, or don't re-rank.
+**Interpretation:** at depth 10 the re-ranker is roughly neutral (FiQA 0.4037 edges E5's 0.3987, and depth 25 does too at 0.4024; nothing else in the zoo beat the baseline by more than 0.001). Every candidate added past 10 injects a hard negative the bi-encoder had correctly buried, and the weak cross-encoder occasionally over-scores it — so quality falls *and* latency rises 22×. The universal advice "retrieve 100, re-rank to 10" is exactly backwards here: re-rank **10**, or don't re-rank.
 
 ### Exp 4.4 — First stage vs re-ranker (the mechanism: re-rankers are *equalisers*)
 Re-rank BM25, E5, and hybrid candidate sets on FiQA with the *same* MiniLM-L6:
@@ -95,7 +101,7 @@ Re-rank BM25, E5, and hybrid candidate sets on FiQA with the *same* MiniLM-L6:
 | E5 (no rerank) | 0.6506 | 0.790 | 2 ms | $0 | — |
 | Claude Opus | 0.6443 | 0.732 | 7.2 s | $20.20 | 100% |
 
-**Interpretation (on the winnable subset — queries with ≥1 retrievable gold in top-10):** the frontier LLM **GPT-5.x is the only re-ranker that meaningfully beats both the cross-encoder and no-rerank** (0.720 vs 0.681 vs 0.651). But it costs **$50/1k and 15 s/query**. The 22M cross-encoder captures ~43% of GPT-5.x's lift-over-baseline — (0.681−0.651)/(0.720−0.651) — at **1/50,000th the cost and 300× the speed** ($0.001/1k, 49 ms). And the mirror of Exp 4.2: the *biggest* model loses — **Claude Opus re-ranking was worse than doing nothing** (0.644 < 0.651), while smaller Haiku helped. Listwise re-ranking quality is not monotone in model size for either family.
+**Interpretation (on the winnable subset — queries with ≥1 retrievable gold in top-10):** the frontier LLM **GPT-5.x is the only re-ranker that meaningfully beats both the cross-encoder and no-rerank** (0.720 vs 0.681 vs 0.651). But it costs **$50/1k and 15 s/query**. The 22M cross-encoder captures ~43% of GPT-5.x's lift-over-baseline — (0.681−0.651)/(0.720−0.651) — at **1/50,000th the cost and 300× the speed** ($0.001/1k, 49 ms). **Claude Opus re-ranking was worse than doing nothing** (0.644 < 0.651), while the cheaper Haiku helped. A higher price did not always mean a better ranking.
 
 ### Exp 4.6 — Error analysis: re-ranking breaks more than it rescues
 BGE-base vs E5 on all 648 FiQA queries: **rescued 140 · broke 267 · unchanged 241.** Mean Δ = **−0.085**; broken queries lose −0.328 on average, rescued gain +0.231 — it breaks nearly 2× as many and the breaks are bigger. Worst case (`qid 4827`, *"Are all financial advisors compensated in the same way?"*): E5 ranked the gold passage **#1 (nDCG 1.000)**, BGE pushed it out of the top-10 entirely (**0.000**). Concrete proof of the equaliser effect — a confident, correct bi-encoder rank, demoted by a re-ranker reasoning past the right answer on surface features.
@@ -108,8 +114,8 @@ BGE-base vs E5 on all 648 FiQA queries: **rescued 140 · broke 267 · unchanged 
 | fiqa | 0.3987 | 0.4037 (MiniLM-L6 @depth-10) | +0.005 | re-rank top-**10** only, or skip |
 
 ## Key Findings
-1. **The cross-encoder — RAG's most-recommended quality lever — *reduced* nDCG@10 across all 3 BEIR corpora when re-ranking a strong dense retriever** (per-model mean −0.013 to −0.069; the only non-negative cell was a +0.0007 tie). The advice assumes a weak (BM25) first stage.
-2. **Quality is not monotonic in size — but the biggest model was worst.** Within the ms-marco family 4M→22M→33M actually *improved* (TinyBERT worst, MiniLM-L12 least-bad), then 278M BGE-base collapsed to worst overall (mean −0.069). The LLM family shows the same non-monotonicity — **Opus < Haiku**, and Opus < no-rerank.
+1. **The cross-encoder — RAG's most-recommended quality lever — *reduced* nDCG@10 across all 3 BEIR corpora when re-ranking a strong dense retriever** (per-model mean −0.014 to −0.071; the only non-negative cell was a +0.0007 tie). The advice assumes a weak (BM25) first stage.
+2. **Quality is not monotonic in size, but the biggest cross-encoder was worst.** Within the ms-marco family 4M→22M→33M actually *improved* (TinyBERT worst, MiniLM-L12 least-bad), then 278M BGE-base collapsed to worst overall (mean −0.071). Among the LLMs, **Opus scored below Haiku** and below no re-ranking.
 3. **Deeper re-ranking is monotonically worse** (FiQA 0.404 @10 → 0.379 @200). Re-rank shallow or not at all; "retrieve 100 → rerank" is backwards here.
 4. **Mechanism: re-rankers are equalisers, not amplifiers.** They lift BM25 +0.10 and drag E5 −0.01 onto their own ~0.35 band. They add value only when the first stage is below that band.
 5. **GPT-5.x is the one re-ranker that beats E5** on the winnable subset (0.720 vs 0.651) — but at $50/1k and 15 s/query, where a 22M cross-encoder gets 0.681 at $0.001/1k and 49 ms.
@@ -125,7 +131,7 @@ BGE-base vs E5 on all 648 FiQA queries: **rescued 140 · broke 267 · unchanged 
 ## Error Analysis
 - Re-ranking is **net-negative on a strong first stage**: 267/648 FiQA queries degraded vs 140 improved (BGE).
 - Failure mode: confident correct bi-encoder ranks (gold @#1) demoted by surface-feature over-scoring → catastrophic single-query drops (1.000 → 0.000).
-- The damage grows with re-rank depth and with model size — both add hard-negative exposure / over-reasoning.
+- The damage grows with re-rank depth. The biggest cross-encoder did the most damage, but the 22M and 33M models did less than the 4M one.
 
 ## Caveats / Threats to Validity
 - **Winnable subset.** Exp 4.5 (n=30) is stratified to FiQA queries with ≥1 retrievable gold in the E5 top-10 — the subset where re-ranking *can* help. It is not the unconditional result; the full-corpus verdict is Exp 4.2 (re-ranking the whole corpus hurts).

@@ -1,7 +1,8 @@
 # Phase 7: End-to-End Optimal Pipeline + Production + UI + Tests — RAG Pipeline Optimizer
 
 > **Corrected in Phase 5b (2026-12-27).** "HyDE×N wins on all three" comes from 40 sampled questions per corpus. On all 648 FiQA questions, with 4
-> hypotheticals, the equal average is a loss. See [Phase 5b in the README](../README.md#phase-5b).
+> hypotheticals, the equal average is a loss. See [Phase 5b in the README](../README.md#phase-5b). The Streamlit demo, its
+> poisoning toggle and the 45 tests below are from June. The app is now a plain web page, and the repo has 80+ tests.
 
 **Date:** 2026-06-07
 **Session:** 7 of 7 (closing session)
